@@ -1,0 +1,157 @@
+# Automated Syndrome Measurement Circuit Compiler
+
+import numpy as np
+from qldpc import codes
+
+import qec.scheduler as scheduler
+from qec.grid_edge_smt import (
+    Bounds,
+    EdgeSet,
+    GridEdgeSMT,
+    ModelConfig,
+    NoStrictCrossing,
+)
+
+
+def Auto_SM_Compiler(code, cp_sat=False):
+    ancilla_qubits = list(range(code.num_checks_x + code.num_checks_z))
+    x_ancilla_qubits = ancilla_qubits[: code.num_checks_x]
+    z_ancilla_qubits = ancilla_qubits[code.num_checks_x :]
+    data_qubits = list(range(code.num_checks, code.num_checks + code.num_qubits))
+
+    hx_matrix = code.matrix_x
+    hz_matrix = code.matrix_z
+
+    hx_matrix = np.array(hx_matrix, dtype=int)
+    hz_matrix = np.array(hz_matrix, dtype=int)
+
+    max_row_weight_x, max_col_weight_x = scheduler.max_row_column_weight(hx_matrix)
+    max_row_weight_z, max_col_weight_z = scheduler.max_row_column_weight(hz_matrix)
+    tanner_graph_degree = max(
+        [
+            max_row_weight_x,
+            max_col_weight_x,
+            max_row_weight_z,
+            max_col_weight_z,
+        ]
+    )
+
+    max_attempts = 2 * tanner_graph_degree
+
+    result = scheduler.find_minimal_T_max(
+        hx_matrix,
+        hz_matrix,
+        start_T_max=tanner_graph_degree,
+        max_attempts=max_attempts,
+        cp_sat=cp_sat,
+    )
+    if result:
+        print(f"Min T_max: {result['max_time']}")
+        print("T_X:", result["T_X"])
+        print("T_Z:", result["T_Z"])
+        start_times_x = result["T_X"]
+        start_times_z = result["T_Z"]
+    else:
+        print("No solution found within the attempt limit.")
+
+    combined_depth, schedule_x, schedule_z = scheduler.convert_smt_schedule(
+        TX=start_times_x,
+        TZ=start_times_z,
+        ancilla_qubits_x=x_ancilla_qubits,
+        ancilla_qubits_z=z_ancilla_qubits,
+        data_qubits=data_qubits,
+    )
+
+    smt_schedule = [[] for _ in range(combined_depth)]
+
+    for i in range(combined_depth):
+        if i < len(schedule_x):
+            smt_schedule[i] += schedule_x[i]
+        if i < len(schedule_z):
+            smt_schedule[i] += schedule_z[i]
+    smt_schedule_pair = (schedule_x, schedule_z)
+    return {
+        "smt": smt_schedule,
+        "smt-xz": smt_schedule_pair,
+    }
+
+
+if __name__ == "__main__":
+    qecc = codes.SurfaceCode(3, 3)
+
+    schedules = Auto_SM_Compiler(qecc, cp_sat=True)
+    print("smt schedule:", schedules["smt"])
+    smt_schedule = schedules["smt"]
+    smt_schedule = [[sorted(pair) for pair in pairs] for pairs in smt_schedule]
+    print("smt schedule (sorted):", smt_schedule)
+    ancilla_qubits = list(range(qecc.num_checks))
+    n = qecc.num_checks
+
+    related_elements = {i: [] for i in ancilla_qubits}
+    for pairs in smt_schedule:
+        Ancilla_qubits_loc = {i: None for i in ancilla_qubits}
+        for pair in pairs:
+            if pair[0] in related_elements:
+                Ancilla_qubits_loc[pair[0]] = pair[1]
+        for ancilla, loc in Ancilla_qubits_loc.items():
+            if loc is not None:
+                related_elements[ancilla].append(loc - n)
+            else:
+                related_elements[ancilla].append("_")
+
+    collapsed_start = qecc.num_qubits
+    collapsed = [[] for _ in ancilla_qubits]
+    for qubit in ancilla_qubits:
+        move_order = related_elements[qubit]
+        for i in range(len(move_order)):
+            if move_order[i] == "_":
+                move_order[i] = collapsed_start
+                collapsed[qubit].append(move_order[i])
+                collapsed_start += 1
+
+    print(related_elements)
+    print(f"Collapsed elements: {collapsed}")
+
+    edge_sets = {i: [] for i in range(len(smt_schedule) - 1)}
+    for _, qubits in related_elements.items():
+        for i in range(len(qubits) - 1):
+            edge_sets[i].append((qubits[i], qubits[i + 1]))
+    print("Edge set by edge_id:")
+    print(edge_sets)
+
+    bounds = Bounds(xmax=5, ymax=5)
+
+    # Collapsible groups: nodes in the same tuple MAY coincide;
+    # across groups must differ
+    collapsible_groups = [group for group in collapsed if group]
+    print("Collapsible groups:")
+    print(collapsible_groups)
+    edge_sets = (EdgeSet(i, edges=set(edges)) for i, edges in edge_sets.items())
+
+    cfg = ModelConfig(
+        bounds=bounds,
+        ignore_loops=True,  # drop (u,u) edges
+        include_zero_length_edges=False,
+        # do not enforce predicate if an edge collapses to a point
+        unordered_pairs=True,  # each unordered pair checked once
+    )
+
+    # Choose ONE universal predicate for ALL sets:
+    predicate = NoStrictCrossing()
+
+    model = GridEdgeSMT(
+        n_nodes=collapsed_start,
+        edge_sets=edge_sets,
+        predicate=predicate,
+        collapsible_groups=collapsible_groups,
+        config=cfg,
+    )
+
+    # Optional symmetry break to speed solving / avoid equivalent layouts
+    model.add_symmetry_break(pin_node=0, x_val=0, y_val=0)
+
+    if model.solve():
+        print("SAT")
+        print(model.soultion)
+    else:
+        print("UNSAT")
