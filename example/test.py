@@ -77,7 +77,7 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
 
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(3, 3)
+    qecc = codes.SurfaceCode(4, 4)
 
     schedules = Auto_SM_Compiler(qecc, cp_sat=True)
     print("smt schedule:", schedules["smt"])
@@ -119,21 +119,22 @@ if __name__ == "__main__":
     print("Edge set by edge_id:")
     print(edge_sets)
 
-    bounds = Bounds(xmax=5, ymax=5)
+    bounds = Bounds(xmax=20, ymax=20)
+    # bounds = None
 
     # Collapsible groups: nodes in the same tuple MAY coincide;
     # across groups must differ
     collapsible_groups = [group for group in collapsed if group]
     print("Collapsible groups:")
     print(collapsible_groups)
-    edge_sets = (EdgeSet(i, edges=set(edges)) for i, edges in edge_sets.items())
+    edge_sets = [EdgeSet(i, edges=set(edges)) for i, edges in edge_sets.items()]
 
     cfg = ModelConfig(
-        bounds=bounds,
+        bounds=None,
         ignore_loops=True,  # drop (u,u) edges
         include_zero_length_edges=False,
         # do not enforce predicate if an edge collapses to a point
-        unordered_pairs=True,  # each unordered pair checked once
+        unordered_pairs=False,  # each unordered pair checked once
     )
 
     # Choose ONE universal predicate for ALL sets:
@@ -148,10 +149,37 @@ if __name__ == "__main__":
     )
 
     # Optional symmetry break to speed solving / avoid equivalent layouts
-    model.add_symmetry_break(pin_node=0, x_val=0, y_val=0)
+    # model.add_symmetry_break(pin_node=0, x_val=0, y_val=0)
 
     if model.solve():
-        print("SAT")
-        print(model.soultion)
+        print("unbound sat")
+        model.cfg.bounds = bounds
+        model.apply_constraints()
+
+        while model.solve():
+            print(model.cfg.bounds)
+            model.cfg.bounds.dec()
+            model.apply_constraints()
+
+        print(model.last_soultion)
     else:
-        print("UNSAT")
+        print("UNSAT, try del edges")
+        model.edge_sets.pop()
+        model.apply_constraints()
+        while not model.solve():
+            print(model.edge_sets)
+            model.edge_sets.pop()
+            model.apply_constraints()
+
+        print(f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}")
+
+        print("unbound sat")
+        model.cfg.bounds = bounds
+        model.apply_constraints()
+
+        while model.solve():
+            print(model.cfg.bounds)
+            model.cfg.bounds.dec()
+            model.apply_constraints()
+
+        print(model.last_soultion)
