@@ -11,12 +11,13 @@ Node = int
 # -------------------------- Predicates (Strategy) --------------------------
 
 Num = Union[int, z3.ArithRef]
+DirectedEdge = Tuple[Node, Node]  # directed edge connected two nodes
 
 
 @dataclass()
-class DirectedEdge:
+class DirectedLine:
     """
-    A directed edge from (x_start, y_start) -> (x_end, y_end).
+    A directed line segment from (x_start, y_start) -> (x_end, y_end).
     Fields can be Python ints or z3 Int/Arith expressions.
     """
 
@@ -41,13 +42,13 @@ class EdgePairPredicate(ABC):
     """
 
     @abstractmethod
-    def to_z3(self, e1: DirectedEdge, e2: DirectedEdge) -> z3.BoolRef: ...
+    def to_z3(self, e1: DirectedLine, e2: DirectedLine) -> z3.BoolRef: ...
 
 
 class ParallelAnyDir(EdgePairPredicate):
     """Edges are parallel (same or opposite direction)."""
 
-    def to_z3(self, e1: DirectedEdge, e2: DirectedEdge) -> z3.BoolRef:
+    def to_z3(self, e1: DirectedLine, e2: DirectedLine) -> z3.BoolRef:
         dux, duy = e1.dx, e1.dy
         dvx, dvy = e2.dx, e2.dy
         cross = dux * dvy - duy * dvx
@@ -59,7 +60,7 @@ class ParallelAnyDir(EdgePairPredicate):
 class ParallelSameDir(EdgePairPredicate):
     """Edges are parallel and oriented in the same direction (dot > 0)."""
 
-    def to_z3(self, e1: DirectedEdge, e2: DirectedEdge) -> z3.BoolRef:
+    def to_z3(self, e1: DirectedLine, e2: DirectedLine) -> z3.BoolRef:
         dux, duy = e1.dx, e1.dy
         dvx, dvy = e2.dx, e2.dy
         cross = dux * dvy - duy * dvx
@@ -85,7 +86,7 @@ class NoStrictCrossing(EdgePairPredicate):
             z3.And(d1 == 0, d2 == 0),
         )
 
-    def to_z3(self, e1: DirectedEdge, e2: DirectedEdge) -> z3.BoolRef:
+    def to_z3(self, e1: DirectedLine, e2: DirectedLine) -> z3.BoolRef:
         return z3.And(
             self._same_order(e1.x_start, e1.x_end, e2.x_start, e2.x_end),
             self._same_order(e1.y_start, e1.y_end, e2.y_start, e2.y_end),
@@ -144,7 +145,10 @@ class ModelConfig:
 @dataclass()
 class EdgeSet:
     name: Union[str, int]
-    edges: set[DirectedEdge]
+    edges: Sequence[DirectedEdge]
+
+    def __post_init__(self):
+        assert len(self.edges) == len(set(self.edges))
 
 
 class GridEdgeSMT:
@@ -176,7 +180,7 @@ class GridEdgeSMT:
 
     def _quick_check(self) -> bool:
         if self.cfg.bounds:
-            collapsibled_list = []
+            collapsibled_list: list[Node] = []
             for group in self.groups:
                 collapsibled_list.extend(group)
 
@@ -336,13 +340,13 @@ class GridEdgeSMT:
     def _install_edge_pair_constraints(self) -> None:
         for es in self.edge_sets:
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
-                edge1 = DirectedEdge(  # u1->v1
+                edge1 = DirectedLine(  # u1->v1
                     x_start=self.X[u1],
                     x_end=self.X[v1],
                     y_start=self.Y[u1],
                     y_end=self.Y[v1],
                 )
-                edge2 = DirectedEdge(  # u2->v2
+                edge2 = DirectedLine(  # u2->v2
                     x_start=self.X[u2],
                     x_end=self.X[v2],
                     y_start=self.Y[u2],
@@ -373,15 +377,15 @@ class GridSolution:
 
     def __init__(
         self,
-        coords: Iterable[Tuple[int, int]],
+        coords: Iterable[Tuple[Node, Node]],
         edge_sets: Sequence[EdgeSet],
-        collapsible_groups: Optional[Sequence[Sequence[int]]] = None,
+        collapsible_groups: Optional[Sequence[Sequence[Node]]] = None,
         config: Optional[ModelConfig] = None,
     ) -> None:
-        self.coords: Tuple[Tuple[int, int], ...] = tuple(coords)
+        self.coords: Tuple[Tuple[Node, Node], ...] = tuple(coords)
         self.n: int = len(self.coords)
         self.edge_sets: Tuple[EdgeSet, ...] = tuple(edge_sets)
-        self.groups: Tuple[Tuple[int, ...], ...] = tuple(
+        self.groups: Tuple[Tuple[Node, ...], ...] = tuple(
             tuple(sorted(set(g)))
             for g in (collapsible_groups or [])
             if g and len(set(g)) > 0
