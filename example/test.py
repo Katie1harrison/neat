@@ -137,13 +137,10 @@ if __name__ == "__main__":
         unordered_pairs=False,  # each unordered pair checked once
     )
 
-    # Choose ONE universal predicate for ALL sets:
-    predicate = NoStrictCrossing()
-
     model = GridEdgeSMT(
         n_nodes=collapsed_start,
         edge_sets=edge_sets,
-        predicate=predicate,
+        predicate=NoStrictCrossing,
         collapsible_groups=collapsible_groups,
         config=cfg,
     )
@@ -183,3 +180,4 @@ if __name__ == "__main__":
             model.apply_constraints()
 
         print(model.last_soultion)
+        print(model.last_soultion.verify(NoStrictCrossing))
