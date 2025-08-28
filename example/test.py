@@ -138,7 +138,6 @@ if __name__ == "__main__":
     )
 
     model = GridEdgeSMT(
-        n_nodes=collapsed_start,
         edge_sets=edge_sets,
         predicate=NoStrictCrossing,
         collapsible_groups=collapsible_groups,

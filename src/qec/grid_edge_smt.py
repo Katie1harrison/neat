@@ -1,3 +1,12 @@
+"""SMT utilities for reasoning about directed edges on a grid.
+
+The module exposes a small framework built on top of `z3` for modelling
+geometric relationships between directed edges whose endpoints lie on an
+integer grid.  The main entry point is :class:`GridEdgeSMT` which installs
+constraints such as parallelism and non-crossing onto a solver and can also
+verify concrete solutions.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -52,10 +61,16 @@ class DirectedLine:
 
     @property
     def dx(self) -> Num:
+        """
+        x distance
+        """
         return self.x_end - self.x_start
 
     @property
     def dy(self) -> Num:
+        """
+        y distance
+        """
         return self.y_end - self.y_start
 
 
@@ -72,10 +87,12 @@ class EdgePairPredicate(ABC):
         self.e2 = e2
 
     @abstractmethod
-    def to_z3(self) -> z3.BoolRef: ...
+    def to_z3(self) -> z3.BoolRef:
+        """Return a symbolic constraint encoding the predicate."""
 
     @abstractmethod
-    def to_bool(self) -> bool: ...
+    def to_bool(self) -> bool:
+        """Evaluate the predicate on purely concrete integer coordinates."""
 
     # t0_bool function should folloow same logic in to_z3, in order to keep consistent.
 
@@ -189,16 +206,26 @@ class NoStrictCrossing(EdgePairPredicate):
 
 @dataclass()
 class Bounds:
+    """Inclusive bounds for placing nodes on the grid."""
+
     xmax: int
     ymax: int
     xmin: int = field(default=0)
     ymin: int = field(default=0)
 
-    def inc(self):
+    def inc(self) -> None:
+        """Expand the upper bounds by one in both directions."""
         self.xmax += 1
         self.ymax += 1
 
-    def dec(self):
+    def dec(self) -> None:
+        """Shrink the upper bounds by one in both directions.
+
+        Raises:
+            ValueError: if the bounds would become invalid (xmax<=xmin or
+            ymax<=ymin).
+        """
+
         self.xmax -= 1
         self.ymax -= 1
 
@@ -214,7 +241,8 @@ class Bounds:
                 f"currently ymax:{self.xmax}, ymin:{self.xmin}"
             )
 
-    def size(self):
+    def size(self) -> int:
+        """Return the total number of integer grid points in the bounds."""
         return (self.xmax - self.xmin) * (self.ymax - self.ymin)
 
 
@@ -235,32 +263,44 @@ class ModelConfig:
 
 @dataclass()
 class EdgeSet:
+    """Named collection of edges that share the same pairwise predicate."""
+
     name: Union[str, int]
     edges: Sequence[DirectedEdge]
+    nodes: set[Node] = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        """Ensure no duplicate edges are present."""
         assert len(self.edges) == len(set(self.edges))
+
+        # add nodes
+        temp_nodes = []
+        for edge in self.edges:
+            temp_nodes.extend(edge)
+        self.nodes = set(temp_nodes)
 
 
 class GridEdgeSMT:
-    """
-    SMT model for nodes on an integer grid with directed edges partitioned into sets.
-    Collapsible groups: nodes within the same group MAY coincide;
-    across groups MUST differ.
-    A single universal EdgePairPredicate is applied to all edge pairs within each set.
-    """
+    """SMT model operating on a collection of directed edges.
+
+    Nodes live on integer coordinates.  Edges are partitioned into named sets and
+    a single :class:`EdgePairPredicate` instance is applied to every pair of edges
+    within a set.  Optionally, nodes can be grouped into ``collapsible_groups``
+    allowing members of the same group to coincide while remaining distinct from
+    nodes in other groups.
+    """  # pylint: disable=too-many-instance-attributes
 
     def __init__(
         self,
         *,
-        n_nodes: int,
         edge_sets: Sequence[EdgeSet],
         predicate: Type[EdgePairPredicate],
         collapsible_groups: Optional[Sequence[Sequence[int]]] = None,
         config: Optional[ModelConfig] = None,
-    ) -> None:
-        self.nodes_num = n_nodes
+    ) -> None:  # pylint: disable=too-many-arguments
         self.edge_sets = edge_sets
+        self.nodes: list[Node] = list(set().union(*(es.nodes for es in edge_sets)))
+
         self.predicate = predicate
         self.groups = self._validate_and_freeze_groups(collapsible_groups or [])
         self.cfg = config or ModelConfig()
@@ -271,21 +311,23 @@ class GridEdgeSMT:
         self.apply_constraints()
 
     def _quick_check(self) -> bool:
+        nodes_num = len(self.nodes)
         if self.cfg.bounds:
             collapsibled_list: list[Node] = []
             for group in self.groups:
                 collapsibled_list.extend(group)
 
-            assert self.cfg.bounds.size() > self.nodes_num - len(set(collapsibled_list))
+            assert self.cfg.bounds.size() > nodes_num - len(set(collapsibled_list))
 
         return True
 
-    def apply_constraints(self):
+    def apply_constraints(self) -> None:
+        """Create all solver variables and install global constraints."""
         self._quick_check()
 
         self.solver = z3.Solver()
-        self.coords_x = [z3.Int(f"x_{i}") for i in range(self.nodes_num)]
-        self.coords_y = [z3.Int(f"y_{i}") for i in range(self.nodes_num)]
+        self.coords_x = {node: z3.Int(f"x_{node}") for node in self.nodes}
+        self.coords_y = {node: z3.Int(f"y_{node}") for node in self.nodes}
 
         self._install_bounds()
         self._install_distinctness()
@@ -293,6 +335,7 @@ class GridEdgeSMT:
 
     @property
     def soultion(self) -> Optional[GridSolution]:
+        """Return the most recent :class:`GridSolution`, if any."""
         return self._solution
 
     def solve(self, timeout_ms: Optional[int] = None) -> bool:
@@ -309,10 +352,10 @@ class GridEdgeSMT:
             m = self.solver.model()
             coords = [
                 (
-                    m.evaluate(self.coords_x[i], model_completion=True).as_long(),
-                    m.evaluate(self.coords_y[i], model_completion=True).as_long(),
+                    m.evaluate(self.coords_x[node], model_completion=True).as_long(),
+                    m.evaluate(self.coords_y[node], model_completion=True).as_long(),
                 )
-                for i in range(self.nodes_num)
+                for node in self.nodes
             ]
             self._solution = GridSolution(
                 coords=coords,
@@ -332,6 +375,7 @@ class GridEdgeSMT:
         return False
 
     def add_symmetry_break(self, pin_node: int, x_val: int = 0, y_val: int = 0) -> None:
+        """Pin a given node to a fixed coordinate to break symmetries."""
         self.solver.add(
             self.coords_x[pin_node] == x_val, self.coords_y[pin_node] == y_val
         )
@@ -342,66 +386,71 @@ class GridEdgeSMT:
         """
         m = self.solver.model()
         equalities = []
-        for i in range(self.nodes_num):
+        for node in self.nodes:
             equalities.append(
                 z3.And(
-                    self.coords_x[i] == m[self.coords_x[i]],
-                    self.coords_y[i] == m[self.coords_y[i]],
+                    self.coords_x[node] == m[self.coords_x[node]],
+                    self.coords_y[node] == m[self.coords_y[node]],
                 )
             )
         # Block the entire coordinate assignment
         self.solver.add(z3.Not(z3.And(*equalities)))
 
     # ----- internals -----
-
-    @staticmethod
     def _validate_and_freeze_groups(
+        self,
         groups: Sequence[Sequence[int]],
-    ) -> Tuple[Tuple[int, ...], ...]:
-        seen: Dict[int, int] = {}
-        frozen: List[Tuple[int, ...]] = []
+    ) -> Sequence[Sequence[int]]:
+        seen: Dict[Node, int] = {}
+        frozen: List[List[int]] = []
         for gid, g in enumerate(groups):
-            g_tuple = tuple(sorted(set(g)))
-            if not g_tuple:
+            sorted_g = sorted(set(g))
+            if not sorted_g:
                 continue
-            for u in g_tuple:
+            for u in sorted_g:
                 if u in seen:
                     raise ValueError(
                         f"Node {u} appears in multiple collapsible groups "
                         f"({seen[u]} and {gid})."
                     )
+                if u not in self.nodes:
+                    self.nodes.append(u)
                 seen[u] = gid
-            frozen.append(g_tuple)
-        return tuple(frozen)
+            frozen.append(sorted_g)
+        return frozen
 
     def _install_bounds(self) -> None:
         if not self.cfg.bounds:
             return
         b = self.cfg.bounds
-        for i in range(self.nodes_num):
+        for node in self.nodes:
             self.solver.add(
-                self.coords_x[i] >= b.xmin,
-                self.coords_x[i] < b.xmax,
-                self.coords_y[i] >= b.ymin,
-                self.coords_y[i] < b.ymax,
+                self.coords_x[node] >= b.xmin,
+                self.coords_x[node] < b.xmax,
+                self.coords_y[node] >= b.ymin,
+                self.coords_y[node] < b.ymax,
             )
 
     def _install_distinctness(self) -> None:
         # Build quick map: node -> group id or -1
-        gid = [-1] * self.nodes_num
-        for i, g in enumerate(self.groups):
-            for u in g:
-                gid[u] = i
+        gid = {node: -1 for node in self.nodes}
+        for i, group in enumerate(self.groups):
+            for node in group:
+                gid[node] = i
 
-        for i in range(self.nodes_num):
-            for j in range(i + 1, self.nodes_num):
-                same_group = gid[i] != -1 and gid[i] == gid[j]
+        nodes_num = len(self.nodes)
+        for i in range(nodes_num):
+            node_i = self.nodes[i]
+            for j in range(i + 1, nodes_num):
+                node_j = self.nodes[j]
+
+                same_group = gid[node_i] != -1 and gid[node_i] == gid[node_j]
                 if not same_group:
                     # Enforce distinct coordinates for nodes across groups / ungrouped
                     self.solver.add(
                         z3.Or(
-                            self.coords_x[i] != self.coords_x[j],
-                            self.coords_y[i] != self.coords_y[j],
+                            self.coords_x[node_i] != self.coords_x[node_j],
+                            self.coords_y[node_i] != self.coords_y[node_j],
                         )
                     )
                 # else: permissive — may coincide or differ; no constraint
@@ -432,7 +481,7 @@ class GridEdgeSMT:
                     if i != j:
                         yield work[i], work[j]
 
-    def _is_zero_length(self, u: int, v: int) -> z3.BoolRef:
+    def _is_zero_length(self, u: Node, v: Node) -> z3.BoolRef:
         return z3.And(
             self.coords_x[u] == self.coords_x[v], self.coords_y[u] == self.coords_y[v]
         )

@@ -1,0 +1,59 @@
+"""Unit tests for :mod:`qec.grid_edge_smt`."""
+
+from __future__ import annotations
+
+import z3
+
+from qec.grid_edge_smt import (
+    Bounds,
+    DirectedLine,
+    EdgeSet,
+    GridEdgeSMT,
+    ModelConfig,
+    ParallelAnyDir,
+)
+
+
+def test_directed_line_type_consistency() -> None:
+    """DirectedLine should enforce uniform value types."""
+
+    line = DirectedLine(0, 1, 0, 1)
+    assert line.is_int is True
+    x0, x1, y0, y1 = (z3.Int("x0"), z3.Int("x1"), z3.Int("y0"), z3.Int("y1"))
+    line2 = DirectedLine(x0, x1, y0, y1)
+    assert line2.is_int is False
+
+    try:
+        DirectedLine(0, x1, 0, 1)
+    except TypeError:
+        pass
+    else:  # pragma: no cover - should not happen
+        raise AssertionError("Mixed types should raise TypeError")
+
+
+def test_bounds_inc_dec() -> None:
+    """Bounds.inc/dec should adjust limits and validate size."""
+
+    b = Bounds(xmax=3, ymax=3)
+    assert b.size() == 9
+    b.inc()
+    assert (b.xmax, b.ymax) == (4, 4)
+    b.dec()
+    assert (b.xmax, b.ymax) == (3, 3)
+
+
+def test_grid_edge_smt_solve_and_verify() -> None:
+    """Solve a tiny parallel-edge instance and verify the result."""
+
+    edge_sets = [EdgeSet("e", edges=[(0, 1), (1, 0)])]
+    cfg = ModelConfig(bounds=Bounds(xmax=3, ymax=3))
+    model = GridEdgeSMT(
+        edge_sets=edge_sets,
+        predicate=ParallelAnyDir,
+        config=cfg,
+    )
+
+    assert model.solve() is True
+    sol = model.soultion
+    assert sol is not None
+    assert sol.verify(ParallelAnyDir) is True
