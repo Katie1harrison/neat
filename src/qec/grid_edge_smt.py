@@ -13,7 +13,6 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import (
     Dict,
-    Iterable,
     Iterator,
     List,
     Optional,
@@ -24,6 +23,7 @@ from typing import (
 )
 
 import z3
+from loguru import logger
 
 Node = int
 
@@ -323,6 +323,7 @@ class GridEdgeSMT:
 
     def apply_constraints(self) -> None:
         """Create all solver variables and install global constraints."""
+        logger.info(f"begin solve, config:\n{self.cfg}")
         self._quick_check()
 
         self.solver = z3.Solver()
@@ -350,13 +351,13 @@ class GridEdgeSMT:
 
         if status == z3.sat:
             m = self.solver.model()
-            coords = [
-                (
+            coords = {
+                node: (
                     m.evaluate(self.coords_x[node], model_completion=True).as_long(),
                     m.evaluate(self.coords_y[node], model_completion=True).as_long(),
                 )
                 for node in self.nodes
-            ]
+            }
             self._solution = GridSolution(
                 coords=coords,
                 edge_sets=self.edge_sets,
@@ -368,6 +369,7 @@ class GridEdgeSMT:
 
         if status == z3.unknown:
             # e.g., timeout or non-linear arithmetic fallback
+            logger.critical("a timeout solve")
             self._solution = None
             return False
 
@@ -421,6 +423,7 @@ class GridEdgeSMT:
 
     def _install_bounds(self) -> None:
         if not self.cfg.bounds:
+            logger.critical("this model is unbound")
             return
         b = self.cfg.bounds
         for node in self.nodes:
@@ -526,13 +529,15 @@ class GridSolution:
 
     def __init__(
         self,
-        coords: Iterable[Tuple[Node, Node]],
+        coords: map[Node, Tuple[int, int]],
         edge_sets: Sequence[EdgeSet],
         collapsible_groups: Optional[Sequence[Sequence[Node]]] = None,
         config: Optional[ModelConfig] = None,
     ) -> None:
-        self.coords: list[Tuple[Node, Node]] = list(coords)
-        self.nodes_num: int = len(self.coords)
+        self.coords: map[Node, Tuple[int, int]] = coords
+        self.nodes = self.coords.keys()
+
+        self.nodes_num: int = len(self.coords.keys())
         self.edge_sets: list[EdgeSet] = list(edge_sets)
         self.groups: list[list[Node]] = list(
             list(sorted(set(g)))
@@ -622,15 +627,24 @@ class GridSolution:
         `predicate` can be an EdgePairPredicate instance or a callable
         with signature (xu,yu,xv,yv, xa,ya,xb,yb) -> bool.
         """
+        logger.debug(f"cfg: {self.cfg}")
         # 1) bounds
-        for x, y in self.coords:
+        for node, (x, y) in self.coords.items():
             if not self._in_bounds(x, y):
+                logger.error(f"node {node} out of bound, here it is in {(x, y)}")
                 return False
 
         # 2) distinctness except within same group
-        for node_i in range(self.nodes_num):
-            for node_j in range(node_i + 1, self.nodes_num):
+        for i in range(self.nodes_num):
+            node_i = self.nodes[i]
+            for j in range(i + 1, self.nodes_num):
+                node_j = self.nodes[j]
                 if not self._different_or_same_allowed(node_i, node_j):
+                    logger.error(f"{node_i} and {node_j} wrong")
+                    logger.error(
+                        f"{node_i} is in group {self._gid[node_i]}, "
+                        f"while {node_j} is in group {self._gid[node_j]}"
+                    )
                     return False
 
         # 3) edge-set pairwise predicate
@@ -659,12 +673,13 @@ class GridSolution:
                     y_end=self.coords[v2][1],
                 )
                 if not predicate(e1, e2).check():
+                    logger.error(f"{e1} and {e2} wrong")
                     return False
 
         return True
 
     def __str__(self) -> str:
         lines = [f"GridSolution(n={self.nodes_num})"]
-        for i, (x, y) in enumerate(self.coords):
-            lines.append(f"  node {i}: ({x}, {y})")
+        for node, (x, y) in self.coords.items():
+            lines.append(f"  node {node}: ({x}, {y})")
         return "\n".join(lines)

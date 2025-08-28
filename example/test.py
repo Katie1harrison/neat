@@ -1,6 +1,7 @@
 # Automated Syndrome Measurement Circuit Compiler
 
 import numpy as np
+from loguru import logger
 from qldpc import codes
 
 import qec.scheduler as scheduler
@@ -78,6 +79,8 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
 if __name__ == "__main__":
     qecc = codes.SurfaceCode(4, 4)
+    logger.remove()
+    logger.add(sink="test.log", level="DEBUG")
 
     schedules = Auto_SM_Compiler(qecc, cp_sat=True)
     print("smt schedule:", schedules["smt"])
