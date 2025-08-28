@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-import sys
-
 import z3
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from qec.grid_edge_smt import (
     Bounds,
@@ -53,7 +48,6 @@ def test_grid_edge_smt_solve_and_verify() -> None:
     edge_sets = [EdgeSet("e", edges=[(0, 1), (1, 0)])]
     cfg = ModelConfig(bounds=Bounds(xmax=3, ymax=3))
     model = GridEdgeSMT(
-        n_nodes=2,
         edge_sets=edge_sets,
         predicate=ParallelAnyDir,
         config=cfg,
