@@ -10,6 +10,7 @@ verify concrete solutions.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import (
     Dict,
@@ -245,6 +246,10 @@ class Bounds:
         """Return the total number of integer grid points in the bounds."""
         return (self.xmax - self.xmin) * (self.ymax - self.ymin)
 
+    def copy(self):
+        """deep copy to avoid shared state"""
+        return deepcopy(self)
+
 
 @dataclass()
 class ModelConfig:
@@ -259,6 +264,10 @@ class ModelConfig:
     ignore_loops: bool = True
     include_zero_length_edges: bool = False
     unordered_pairs: bool = True
+
+    def copy(self):
+        """deep copy to avoid shared state"""
+        return deepcopy(self)
 
 
 @dataclass()
@@ -278,6 +287,10 @@ class EdgeSet:
         for edge in self.edges:
             temp_nodes.extend(edge)
         self.nodes = set(temp_nodes)
+
+    def copy(self):
+        """deep copy to avoid shared state"""
+        return deepcopy(self)
 
 
 class GridEdgeSMT:
@@ -335,7 +348,7 @@ class GridEdgeSMT:
         self._install_edge_pair_constraints()
 
     @property
-    def soultion(self) -> Optional[GridSolution]:
+    def solution(self) -> Optional[GridSolution]:
         """Return the most recent :class:`GridSolution`, if any."""
         return self._solution
 
@@ -360,9 +373,9 @@ class GridEdgeSMT:
             }
             self._solution = GridSolution(
                 coords=coords,
-                edge_sets=self.edge_sets,
-                collapsible_groups=self.groups,
-                config=self.cfg,
+                edge_sets=deepcopy(self.edge_sets),
+                collapsible_groups=deepcopy(self.groups),
+                config=self.cfg.copy(),
             )
             self.last_soultion = self._solution
             return True
@@ -417,6 +430,9 @@ class GridEdgeSMT:
                     )
                 if u not in self.nodes:
                     self.nodes.append(u)
+                    logger.info(
+                        f"node {u} is in collapsible groups," f"but not in edge sets"
+                    )
                 seen[u] = gid
             frozen.append(sorted_g)
         return frozen
@@ -535,7 +551,7 @@ class GridSolution:
         config: Optional[ModelConfig] = None,
     ) -> None:
         self.coords: map[Node, Tuple[int, int]] = coords
-        self.nodes = self.coords.keys()
+        self.nodes = list(self.coords.keys())
 
         self.nodes_num: int = len(self.coords.keys())
         self.edge_sets: list[EdgeSet] = list(edge_sets)
@@ -675,7 +691,7 @@ class GridSolution:
                 if not predicate(e1, e2).check():
                     logger.error(f"{e1} and {e2} wrong")
                     return False
-
+        logger.info("all constraints have been verified")
         return True
 
     def __str__(self) -> str:

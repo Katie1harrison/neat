@@ -54,6 +54,38 @@ def test_grid_edge_smt_solve_and_verify() -> None:
     )
 
     assert model.solve() is True
-    sol = model.soultion
+    sol = model.solution
     assert sol is not None
     assert sol.verify(ParallelAnyDir) is True
+
+
+def test_grid_edge_smt_copy_value() -> None:
+    """test the varibale when cfg change"""
+
+    edge_sets = [EdgeSet("e", edges=[(1, 2), (3, 4)])]
+    cfg = ModelConfig(bounds=Bounds(xmax=3, ymax=3))
+    model = GridEdgeSMT(
+        edge_sets=edge_sets,
+        predicate=ParallelAnyDir,
+        config=cfg,
+    )
+
+    assert model.solve() is True
+    sol = model.solution
+
+    model.cfg.bounds.dec()
+    model.cfg.bounds.dec()
+
+    assert sol.cfg.bounds == Bounds(xmax=3, ymax=3), "Bounds should not be changed"
+    assert model.last_soultion.cfg.bounds == Bounds(
+        xmax=3, ymax=3
+    ), "Bounds should not be changed"
+
+    model.edge_sets.pop()
+
+    assert sol.edge_sets == [
+        EdgeSet("e", edges=[(1, 2), (3, 4)])
+    ], "Edge set should not be changed"
+    assert model.last_soultion.edge_sets == [
+        EdgeSet("e", edges=[(1, 2), (3, 4)])
+    ], "Edge set should not be changed"
