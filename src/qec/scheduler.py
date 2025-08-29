@@ -7,7 +7,7 @@ from ortools.sat.python import cp_model
 
 
 def naive_schedule(
-    H_X, H_Z, ancilla_qubits_x_list, ancilla_qubits_z_list, data_qubit_list
+    matrix_x, matrix_z, ancilla_qubits_x_list, ancilla_qubits_z_list, data_qubit_list
 ):
     """
     naive scheduling for the stabilizer measurement
@@ -26,7 +26,7 @@ def naive_schedule(
     """
     all_cnot_ops = []
     for idx, ancilla_qubit in enumerate(ancilla_qubits_x_list):
-        stabilizer = H_X[idx]
+        stabilizer = matrix_x[idx]
         data_qubits = [data_qubit_list[j] for j in np.where(stabilizer == 1)[0]]
         cnot_ops = [(ancilla_qubit, data_qubit) for data_qubit in data_qubits]
         all_cnot_ops.extend(cnot_ops)
@@ -47,7 +47,7 @@ def naive_schedule(
 
     all_cnot_ops = []
     for idx, ancilla_qubit in enumerate(ancilla_qubits_z_list):
-        stabilizer = H_Z[idx]
+        stabilizer = matrix_z[idx]
         data_qubits = [data_qubit_list[j] for j in np.where(stabilizer == 1)[0]]
         cnot_ops = [(data_qubit, ancilla_qubit) for data_qubit in data_qubits]
         all_cnot_ops.extend(cnot_ops)
@@ -70,7 +70,7 @@ def naive_schedule(
     return depth, schedule_x, schedule_z
 
 
-def parity_check_to_bipartite(H, ancilla_qubits, data_qubits):
+def parity_check_to_bipartite(check_matrix, ancilla_qubits, data_qubits):
     """Convert the parity-check matrix H into a bipartite graph.
 
     Args:
@@ -81,66 +81,68 @@ def parity_check_to_bipartite(H, ancilla_qubits, data_qubits):
     Returns:
         G: A networkx.Graph object representing the bipartite graph.
     """
-    m, n = H.shape  # m is the number of check equations, n is the number of bits
-    G = nx.Graph()
+    m, n = (
+        check_matrix.shape
+    )  # m is the number of check equations, n is the number of bits
+    graph = nx.Graph()
 
     # Add left-side nodes (Checks): named A1, A2, ..., AM
-    for idx, ancilla_qubit in enumerate(ancilla_qubits):
-        G.add_node(ancilla_qubit, bipartite=0)
+    for ancilla_qubit in ancilla_qubits:
+        graph.add_node(ancilla_qubit, bipartite=0)
 
     # Add right-side nodes (Bits): named Q1, Q2, ..., QN
-    for idx, data_qubit in enumerate(data_qubits):
-        G.add_node(data_qubit, bipartite=1)
+    for data_qubit in data_qubits:
+        graph.add_node(data_qubit, bipartite=1)
 
     # Add edges: connect Check and Bit nodes where H has 1
     for i in range(m):
         for j in range(n):
-            if H[i][j] == 1:
-                G.add_edge(ancilla_qubits[i], data_qubits[j])
+            if check_matrix[i][j] == 1:
+                graph.add_edge(ancilla_qubits[i], data_qubits[j])
 
-    return G
+    return graph
 
 
-def bipartite_edge_coloring_heuristic(G):
+def bipartite_edge_coloring_heuristic(bi_graph):
     """
     Heuristic edge coloring for bipartite graphs.
 
     Args:
-        G (networkx.Graph): A bipartite graph.
+        bi_graph (networkx.Graph): A bipartite graph.
 
     Returns:
         dict: A dictionary mapping edges to colors.
     """
     # Check if the graph is bipartite
-    if not nx.is_bipartite(G):
+    if not nx.is_bipartite(bi_graph):
         raise ValueError("The input graph is not bipartite")
 
     # Calculate the maximum degree
-    delta = max(G.degree(v) for v in G.nodes())
+    delta = max(bi_graph.degree(v) for v in bi_graph.nodes())
 
     # Initialize the edge coloring dictionary
-    coloring = {edge: None for edge in G.edges()}
+    coloring = {edge: None for edge in bi_graph.edges()}
 
     color_cnt = 0
     # Initial greedy coloring: at most delta iterations
     for color in range(delta):
-        remaining_edges = [edge for edge in G.edges() if coloring[edge] is None]
+        remaining_edges = [edge for edge in bi_graph.edges() if coloring[edge] is None]
         if not remaining_edges:
             break  # All edges are colored
-        remaining_graph = G.edge_subgraph(remaining_edges)
+        remaining_graph = bi_graph.edge_subgraph(remaining_edges)
         matching = nx.max_weight_matching(remaining_graph, maxcardinality=True)
         for u, v in matching:
             edge = (u, v) if (u, v) in coloring else (v, u)
             coloring[edge] = color
             color_cnt += 1
 
-    if color_cnt == len(G.edges()):
+    if color_cnt == len(bi_graph.edges()):
         print("Simple case, coloring completed within Δ time steps!")
         return coloring
 
     # Supplementary steps: handle uncolored edges
     # Build the set of used colors for each vertex
-    used_colors = {v: set() for v in G.nodes()}
+    used_colors = {v: set() for v in bi_graph.nodes()}
     for edge, color in coloring.items():
         if color is not None:
             u, v = edge
@@ -148,7 +150,7 @@ def bipartite_edge_coloring_heuristic(G):
             used_colors[v].add(color)
 
     # Find all uncolored edges
-    uncolored_edges = [edge for edge in G.edges() if coloring[edge] is None]
+    uncolored_edges = [edge for edge in bi_graph.edges() if coloring[edge] is None]
 
     # Process each uncolored edge
     for uncolored_edge in uncolored_edges:
@@ -172,7 +174,7 @@ def bipartite_edge_coloring_heuristic(G):
             c = min(free_colors_x)
 
             # Find an edge (y, z) that uses color c
-            for z in G.neighbors(y):
+            for z in bi_graph.neighbors(y):
                 e_prime = (y, z) if (y, z) in coloring else (z, y)
                 if coloring[e_prime] == c:
                     break
@@ -188,7 +190,7 @@ def bipartite_edge_coloring_heuristic(G):
             # search for c-d colored subgraph from vertex y
             while True:
                 next_vertex = None
-                for u in G.neighbors(current):
+                for u in bi_graph.neighbors(current):
                     edge = (current, u) if (current, u) in coloring else (u, current)
                     if coloring[edge] == current_color:
                         next_vertex = u
@@ -213,7 +215,7 @@ def bipartite_edge_coloring_heuristic(G):
             # Update the used_colors for vertices at the ends of the path
             for v in [path[0], path[-1]]:
                 used_colors[v] = set()
-                for e in G.edges(v):
+                for e in bi_graph.edges(v):
                     u, v = e
                     edge = (u, v) if (u, v) in coloring else (v, u)
                     if coloring[edge] is not None:
@@ -254,11 +256,11 @@ def convert_edge_coloring_schedule(edge_coloring, type="Z"):
     return schedule
 
 
-def visualize_graph(G, coloring):
+def visualize_graph(graph, coloring):
     """Visualize the graph and edge coloring"""
     # Get the two sets of nodes in the bipartite graph
-    left_nodes = {n for n, d in G.nodes(data=True) if d.get("bipartite") == 0}
-    right_nodes = {n for n, d in G.nodes(data=True) if d.get("bipartite") == 1}
+    left_nodes = {n for n, d in graph.nodes(data=True) if d.get("bipartite") == 0}
+    right_nodes = {n for n, d in graph.nodes(data=True) if d.get("bipartite") == 1}
 
     # Set the y-coordinate of left nodes to 5, right nodes to 0
     pos = {}
@@ -272,11 +274,11 @@ def visualize_graph(G, coloring):
         pos[node] = (idx, 0)  # Different x, fixed y = 0
 
     # Get edge colors
-    edge_colors = [coloring[edge] for edge in G.edges()]
+    edge_colors = [coloring[edge] for edge in graph.edges()]
 
     # Draw the graph
     nx.draw(
-        G,
+        graph,
         pos,
         with_labels=True,
         node_color="lightblue",
@@ -289,7 +291,7 @@ def visualize_graph(G, coloring):
     plt.show()
 
 
-def check_visitation(H_X, H_Z, T_max):
+def check_visitation(matrix_x, matrix_z, time_max):
     """
     Check if the visitation constraints are satisfiable using Z3.
 
@@ -306,55 +308,55 @@ def check_visitation(H_X, H_Z, T_max):
         otherwise, returns None.
     """
 
-    n = len(H_X[0])  # number of data qubit
-    mx = len(H_X)  # number of X_i
-    mz = len(H_Z)  # number of Z_i
+    n = len(matrix_x[0])  # number of data qubit
+    mx = len(matrix_x)  # number of X_i
+    mz = len(matrix_z)  # number of Z_i
 
     # print(f"n = {n}, mx = {mx}, mz = {mz}")
 
     s = cp_model.CpModel()
 
     X = [
-        [[s.NewBoolVar(f"X_{i}_{j}_{k}") for k in range(T_max)] for j in range(n)]
+        [[s.NewBoolVar(f"X_{i}_{j}_{k}") for k in range(time_max)] for j in range(n)]
         for i in range(mx)
     ]
     Z = [
-        [[s.NewBoolVar(f"Z_{i}_{j}_{k}") for k in range(T_max)] for j in range(n)]
+        [[s.NewBoolVar(f"Z_{i}_{j}_{k}") for k in range(time_max)] for j in range(n)]
         for i in range(mz)
     ]
 
     T_X = [
-        [s.NewIntVar(-1, T_max - 1, f"T_X_{i}_{j}") for j in range(n)]
+        [s.NewIntVar(-1, time_max - 1, f"T_X_{i}_{j}") for j in range(n)]
         for i in range(mx)
     ]
     T_Z = [
-        [s.NewIntVar(-1, T_max - 1, f"T_Z_{i}_{j}") for j in range(n)]
+        [s.NewIntVar(-1, time_max - 1, f"T_Z_{i}_{j}") for j in range(n)]
         for i in range(mz)
     ]
 
     # Constraint 1: sum_k X[i][j][k] = H_X[i][j]
     for i in range(mx):
         for j in range(n):
-            if H_X[i][j] == 1:
-                s.Add(sum(X[i][j][k] for k in range(T_max)) == 1)
+            if matrix_x[i][j] == 1:
+                s.Add(sum(X[i][j][k] for k in range(time_max)) == 1)
             else:
-                for k in range(T_max):
+                for k in range(time_max):
                     s.Add(X[i][j][k] == 0)
 
     # Constraint 2: sum_k Z[i][j][k] = H_Z[i][j]
     for i in range(mz):
         for j in range(n):
-            if H_Z[i][j] == 1:
-                s.Add(sum(Z[i][j][k] for k in range(T_max)) == 1)
+            if matrix_z[i][j] == 1:
+                s.Add(sum(Z[i][j][k] for k in range(time_max)) == 1)
             else:
-                for k in range(T_max):
+                for k in range(time_max):
                     s.Add(Z[i][j][k] == 0)
 
     # Constraint 3: for all j and k,
     # sum_i X[i][j][k] + sum_i Z[i][j][k] <= 1,
     # at most one access at d[j] at time k
     for j in range(n):
-        for k in range(T_max):
+        for k in range(time_max):
             s.Add(
                 sum(X[i][j][k] for i in range(mx)) + sum(Z[i][j][k] for i in range(mz))
                 <= 1
@@ -364,10 +366,10 @@ def check_visitation(H_X, H_Z, T_max):
     # sum_j X[i][j][k] <= 1 and sum_j Z[i][j][k] <= 1
     # Each Xi/Zi can access at most one d at time k
     for i in range(mx):
-        for k in range(T_max):
+        for k in range(time_max):
             s.Add(sum(X[i][j][k] for j in range(n)) <= 1)
     for i in range(mz):
-        for k in range(T_max):
+        for k in range(time_max):
             s.Add(sum(Z[i][j][k] for j in range(n)) <= 1)
 
     # Constraint 5-A: T_X[i][j] = k iff X[i][j][k] = 1
@@ -375,19 +377,19 @@ def check_visitation(H_X, H_Z, T_max):
     # T_X = sum((k+1)*X) - 1 so that one-hot gives correct k, all-zero gives -1
     for i in range(mx):
         for j in range(n):
-            s.Add(T_X[i][j] == sum((k + 1) * X[i][j][k] for k in range(T_max)) - 1)
+            s.Add(T_X[i][j] == sum((k + 1) * X[i][j][k] for k in range(time_max)) - 1)
 
     # Constraint 5-B: T_Z[i][j] = k iff Z[i][j][k] = 1
     for i in range(mz):
         for j in range(n):
-            s.Add(T_Z[i][j] == sum((k + 1) * Z[i][j][k] for k in range(T_max)) - 1)
+            s.Add(T_Z[i][j] == sum((k + 1) * Z[i][j][k] for k in range(time_max)) - 1)
 
     # Constraint 6:
     # sum_k I(T_X[i][k] < T_Z[j][k]) %2 == 0
     # for all H_X[i][k] == H_Z[j][k]
     for x_i in range(mx):
         for z_j in range(mz):
-            common = [k for k in range(n) if H_X[x_i][k] and H_Z[z_j][k]]
+            common = [k for k in range(n) if matrix_x[x_i][k] and matrix_z[z_j][k]]
             if not common:
                 continue
             comps = []
@@ -404,33 +406,33 @@ def check_visitation(H_X, H_Z, T_max):
     solver.parameters.max_time_in_seconds = 300
     status = solver.Solve(s)
     if status == cp_model.OPTIMAL or status == cp_model.FEASIBLE:
-        print(f"Perfect Solution for T_max = {T_max}:")
+        print(f"Perfect Solution for T_max = {time_max}:")
         result = {
             "T_X": [[solver.Value(T_X[i][j]) for j in range(n)] for i in range(mx)],
             "T_Z": [[solver.Value(T_Z[i][j]) for j in range(n)] for i in range(mz)],
         }
         # print(result)
         return result
-    elif status == cp_model.INFEASIBLE:
+    if status == cp_model.INFEASIBLE:
         print("No solution exists! (no timeout problem)")
         return None
-    elif status == cp_model.UNKNOWN:
+    if status == cp_model.UNKNOWN:
         print("No solution found within time limit (timeout).")
         return None
 
-    elif status == cp_model.MODEL_INVALID:
+    if status == cp_model.MODEL_INVALID:
         print("The model is invalid — check constraints/variables.")
         return None
-    else:
-        print("Error: Unexpected solver status!")
-        return None
+
+    print("Error: Unexpected solver status!")
+    return None
     # else:
     #     print("No solution")
     #     # print(solver.ResponseStats())
     #     return None
 
 
-def check_visitation_cp_sat(H_X, H_Z, T_max):
+def check_visitation_cp_sat(matrix_x, matrix_z, t_max):
     """
     Check if a solution exists for the given T_max.
 
@@ -446,53 +448,53 @@ def check_visitation_cp_sat(H_X, H_Z, T_max):
         Returns a solution containing T_X and T_Z if satisfiable;
         otherwise, returns None.
     """
-    n = len(H_X[0])  # number of data qubit
-    mx = len(H_X)  # number of X_i
-    mz = len(H_Z)  # number of Z_i
+    n = len(matrix_x[0])  # number of data qubit
+    mx = len(matrix_x)  # number of X_i
+    mz = len(matrix_z)  # number of Z_i
 
     model = cp_model.CpModel()
 
     X = [
-        [[model.NewBoolVar(f"X_{i}_{j}_{k}") for k in range(T_max)] for j in range(n)]
+        [[model.NewBoolVar(f"X_{i}_{j}_{k}") for k in range(t_max)] for j in range(n)]
         for i in range(mx)
     ]
     Z = [
-        [[model.NewBoolVar(f"Z_{i}_{j}_{k}") for k in range(T_max)] for j in range(n)]
+        [[model.NewBoolVar(f"Z_{i}_{j}_{k}") for k in range(t_max)] for j in range(n)]
         for i in range(mz)
     ]
 
     T_X = [
-        [model.NewIntVar(-1, T_max - 1, f"T_X_{i}_{j}") for j in range(n)]
+        [model.NewIntVar(-1, t_max - 1, f"T_X_{i}_{j}") for j in range(n)]
         for i in range(mx)
     ]
     T_Z = [
-        [model.NewIntVar(-1, T_max - 1, f"T_Z_{i}_{j}") for j in range(n)]
+        [model.NewIntVar(-1, t_max - 1, f"T_Z_{i}_{j}") for j in range(n)]
         for i in range(mz)
     ]
 
     # Constraint 1: sum_k X[i][j][k] = H_X[i][j]
     for i in range(mx):
         for j in range(n):
-            if H_X[i][j] == 1:
-                model.Add(sum(X[i][j][k] for k in range(T_max)) == 1)
+            if matrix_x[i][j] == 1:
+                model.Add(sum(X[i][j][k] for k in range(t_max)) == 1)
             else:
-                for k in range(T_max):
+                for k in range(t_max):
                     model.Add(X[i][j][k] == 0)
 
     # Constraint 2: sum_k Z[i][j][k] = H_Z[i][j]
     for i in range(mz):
         for j in range(n):
-            if H_Z[i][j] == 1:
-                model.Add(sum(Z[i][j][k] for k in range(T_max)) == 1)
+            if matrix_z[i][j] == 1:
+                model.Add(sum(Z[i][j][k] for k in range(t_max)) == 1)
             else:
-                for k in range(T_max):
+                for k in range(t_max):
                     model.Add(Z[i][j][k] == 0)
 
     # Constraint 3: for all j and k,
     # sum_i X[i][j][k] + sum_i Z[i][j][k] <= 1,
     # at most one access at d[j] at time k
     for j in range(n):
-        for k in range(T_max):
+        for k in range(t_max):
             model.Add(
                 sum(X[i][j][k] for i in range(mx)) + sum(Z[i][j][k] for i in range(mz))
                 <= 1
@@ -502,10 +504,10 @@ def check_visitation_cp_sat(H_X, H_Z, T_max):
     # sum_j X[i][j][k] <= 1 and sum_j Z[i][j][k] <= 1
     # Each Xi/Zi can access at most one d at time k
     for i in range(mx):
-        for k in range(T_max):
+        for k in range(t_max):
             model.Add(sum(X[i][j][k] for j in range(n)) <= 1)
     for i in range(mz):
-        for k in range(T_max):
+        for k in range(t_max):
             model.Add(sum(Z[i][j][k] for j in range(n)) <= 1)
 
     # Constraint 5-A: T_X[i][j] = k iff X[i][j][k] = 1
@@ -513,19 +515,19 @@ def check_visitation_cp_sat(H_X, H_Z, T_max):
     # T_X = sum((k+1)*X) - 1 so that one-hot gives correct k, all-zero gives -1
     for i in range(mx):
         for j in range(n):
-            model.Add(T_X[i][j] == sum((k + 1) * X[i][j][k] for k in range(T_max)) - 1)
+            model.Add(T_X[i][j] == sum((k + 1) * X[i][j][k] for k in range(t_max)) - 1)
 
     # Constraint 5-B: T_Z[i][j] = k iff Z[i][j][k] = 1
     for i in range(mz):
         for j in range(n):
-            model.Add(T_Z[i][j] == sum((k + 1) * Z[i][j][k] for k in range(T_max)) - 1)
+            model.Add(T_Z[i][j] == sum((k + 1) * Z[i][j][k] for k in range(t_max)) - 1)
 
     # Constraint 6:
     # sum_k I(T_X[i][k] < T_Z[j][k]) %2 == 0
     # for all H_X[i][k] == H_Z[j][k]
     for x_i in range(mx):
         for z_j in range(mz):
-            common = [k for k in range(n) if H_X[x_i][k] and H_Z[z_j][k]]
+            common = [k for k in range(n) if matrix_x[x_i][k] and matrix_z[z_j][k]]
             if not common:
                 continue
             comps = []
@@ -541,34 +543,36 @@ def check_visitation_cp_sat(H_X, H_Z, T_max):
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = 2 * 3600
     status = solver.Solve(model)
-    if status == cp_model.OPTIMAL or status == cp_model.FEASIBLE:
-        print(f"Perfect Solution for T_max = {T_max}:")
+    if status in (cp_model.OPTIMAL, status == cp_model.FEASIBLE):
+        print(f"Perfect Solution for T_max = {t_max}:")
         result = {
             "T_X": [[solver.Value(T_X[i][j]) for j in range(n)] for i in range(mx)],
             "T_Z": [[solver.Value(T_Z[i][j]) for j in range(n)] for i in range(mz)],
         }
         # print(result)
         return result
-    elif status == cp_model.INFEASIBLE:
+    if status == cp_model.INFEASIBLE:
         print("No solution exists! (no timeout problem)")
         return None
-    elif status == cp_model.UNKNOWN:
+    if status == cp_model.UNKNOWN:
         print("No solution found within time limit (timeout).")
         return None
 
-    elif status == cp_model.MODEL_INVALID:
+    if status == cp_model.MODEL_INVALID:
         print("The model is invalid — check constraints/variables.")
         return None
-    else:
-        print("Error: Unexpected solver status!")
-        return None
+
+    print("Error: Unexpected solver status!")
+    return None
     # else:
     #     print("No solution")
     #     # print(solver.ResponseStats())
     #     return None
 
 
-def find_minimal_T_max(H_X, H_Z, start_T_max=1, max_attempts=20, cp_sat=False):
+def find_minimal_t_max(
+    matrix_x, matrix_z, start_t_max=1, max_attempts=20, cp_sat=False
+):
     """
     Find the minimal T_max that satisfies the visitation constraints.
 
@@ -583,16 +587,16 @@ def find_minimal_T_max(H_X, H_Z, start_T_max=1, max_attempts=20, cp_sat=False):
         Contains the minimal T_max and its corresponding solution,
         or None if no solution is found.
     """
-    T_max = start_T_max
-    for attempt in range(max_attempts):
-        print(f"Attempting T_max = {T_max}...")
+    t_max = start_t_max
+    for _ in range(max_attempts):
+        print(f"Attempting T_max = {t_max}...")
         if cp_sat:
-            result = check_visitation_cp_sat(H_X, H_Z, T_max)
+            result = check_visitation_cp_sat(matrix_x, matrix_z, t_max)
         else:
-            result = check_visitation(H_X, H_Z, T_max)
+            result = check_visitation(matrix_x, matrix_z, t_max)
         if result:
-            return {"max_time": T_max, "T_X": result["T_X"], "T_Z": result["T_Z"]}
-        T_max += 1
+            return {"max_time": t_max, "T_X": result["T_X"], "T_Z": result["T_Z"]}
+        t_max += 1
 
     return None
 
@@ -621,7 +625,9 @@ def max_row_column_weight(matrix):
     return max_row_weight, max_col_weight
 
 
-def convert_smt_schedule(TX, TZ, ancilla_qubits_x, ancilla_qubits_z, data_qubits):
+def convert_smt_schedule(
+    time_x, time_z, ancilla_qubits_x, ancilla_qubits_z, data_qubits
+):
     """
     Convert the smt results to time scheduling arrays
 
@@ -637,29 +643,27 @@ def convert_smt_schedule(TX, TZ, ancilla_qubits_x, ancilla_qubits_z, data_qubits
         schedule_x (List[Int]): X stabilizer measurement circuit scheduling
         schedule_z (List[Int]): Z stabilizer measurement circuit scheduling
     """
-    max_value_TX = max(max(row) for row in TX)
-    max_value_TZ = max(max(row) for row in TZ)
-    T_max = max(max_value_TX, max_value_TZ)
-    schedule_x = [[] for _ in range(T_max + 1)]
-    schedule_z = [[] for _ in range(T_max + 1)]
+    max_value_tx = max(max(row) for row in time_x)
+    max_value_tz = max(max(row) for row in time_z)
+    t_max = max(max_value_tx, max_value_tz)
+    schedule_x = [[] for _ in range(t_max + 1)]
+    schedule_z = [[] for _ in range(t_max + 1)]
 
     for idx, ancilla_qubit_x in enumerate(ancilla_qubits_x):
-        TX_i = TX[idx]
-        for j in range(len(TX_i)):
-            k = TX_i[j]
+        tx_i = time_x[idx]
+        for j, k in enumerate(tx_i):
             if k == -1:
                 pass
             else:
                 schedule_x[k].append((ancilla_qubit_x, data_qubits[j]))
 
     for idx, ancilla_qubit_z in enumerate(ancilla_qubits_z):
-        TZ_i = TZ[idx]
-        for j in range(len(TZ_i)):
-            k = TZ_i[j]
+        tz_i = time_z[idx]
+        for j, k in enumerate(tz_i):
             if k == -1:
                 pass
             else:
                 schedule_z[k].append((data_qubits[j], ancilla_qubit_z))
-    depth = T_max + 1
+    depth = t_max + 1
 
     return depth, schedule_x, schedule_z
