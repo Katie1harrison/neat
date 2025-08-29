@@ -74,6 +74,14 @@ class DirectedLine:
         """
         return self.y_end - self.y_start
 
+    @classmethod
+    def from_nodes(cls, start: Tuple[Num, Num], end: Tuple[Num, Num]):
+        """
+        create cls form start node and end node,
+        where the order of node coords should be (x, y)
+        """
+        return cls(x_start=start[0], x_end=end[0], y_start=start[1], y_end=end[1])
+
 
 class EdgePairPredicate(ABC):
     """
@@ -81,11 +89,13 @@ class EdgePairPredicate(ABC):
     return either a fast Python bool (if all-int), or a z3 BoolRef (if any symbolic).
     """
 
-    def __init__(self, e1: DirectedLine, e2: DirectedLine):
-        assert e1.is_int == e2.is_int, "edeg1 and edge2 should have same type of Num."
+    def __init__(self, edge1: DirectedLine, edge2: DirectedLine):
+        assert (
+            edge1.is_int == edge2.is_int
+        ), "edeg1 and edge2 should have same type of Num."
 
-        self.e1 = e1
-        self.e2 = e2
+        self.edge1 = edge1
+        self.edge2 = edge2
 
     @abstractmethod
     def to_z3(self) -> z3.BoolRef:
@@ -103,7 +113,9 @@ class EdgePairPredicate(ABC):
         - if both lines are concrete (ints), return fast bool
         - otherwise, return a z3 BoolRef constraint
         """
-        if self.e1.is_int and self.e2.is_int:
+        if self.edge1.is_int != self.edge2.is_int:
+            raise TypeError("edge 1 and edge 2 should have same type to describe node")
+        if self.edge1.is_int and self.edge2.is_int:
             return self.to_bool()
         return self.to_z3()
 
@@ -112,16 +124,16 @@ class ParallelAnyDir(EdgePairPredicate):
     """Edges are parallel (same or opposite direction)."""
 
     def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.e1.dx, self.e1.dy
-        dvx, dvy = self.e2.dx, self.e2.dy
+        dux, duy = self.edge1.dx, self.edge1.dy
+        dvx, dvy = self.edge2.dx, self.edge2.dy
         cross = dux * dvy - duy * dvx
         nz1 = z3.Or(dux != 0, duy != 0)
         nz2 = z3.Or(dvx != 0, dvy != 0)
         return z3.And(cross == 0, nz1, nz2)
 
     def to_bool(self) -> bool:
-        dux, duy = self.e1.dx, self.e1.dy
-        dvx, dvy = self.e2.dx, self.e2.dy
+        dux, duy = self.edge1.dx, self.edge1.dy
+        dvx, dvy = self.edge2.dx, self.edge2.dy
         cross = dux * dvy - duy * dvx
         nz1 = (dux != 0) or (duy != 0)
         nz2 = (dvx != 0) or (dvy != 0)
@@ -132,8 +144,8 @@ class ParallelSameDir(EdgePairPredicate):
     """Edges are parallel and oriented in the same direction (dot > 0)."""
 
     def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.e1.dx, self.e1.dy
-        dvx, dvy = self.e2.dx, self.e2.dy
+        dux, duy = self.edge1.dx, self.edge1.dy
+        dvx, dvy = self.edge2.dx, self.edge2.dy
         cross = dux * dvy - duy * dvx
         dot = dux * dvx + duy * dvy
         nz1 = z3.Or(dux != 0, duy != 0)
@@ -141,8 +153,8 @@ class ParallelSameDir(EdgePairPredicate):
         return z3.And(cross == 0, dot > 0, nz1, nz2)
 
     def to_bool(self) -> bool:
-        dux, duy = self.e1.dx, self.e1.dy
-        dvx, dvy = self.e2.dx, self.e2.dy
+        dux, duy = self.edge1.dx, self.edge1.dy
+        dvx, dvy = self.edge2.dx, self.edge2.dy
         cross = dux * dvy - duy * dvx
         dot = dux * dvx + duy * dvy
         nz1 = (dux != 0) or (duy != 0)
@@ -174,10 +186,16 @@ class NoStrictCrossing(EdgePairPredicate):
     def to_z3(self) -> z3.BoolRef:
         return z3.And(
             self._same_order(
-                self.e1.x_start, self.e1.x_end, self.e2.x_start, self.e2.x_end
+                self.edge1.x_start,
+                self.edge1.x_end,
+                self.edge2.x_start,
+                self.edge2.x_end,
             ),
             self._same_order(
-                self.e1.y_start, self.e1.y_end, self.e2.y_start, self.e2.y_end
+                self.edge1.y_start,
+                self.edge1.y_end,
+                self.edge2.y_start,
+                self.edge2.y_end,
             ),
         )
 
@@ -194,10 +212,16 @@ class NoStrictCrossing(EdgePairPredicate):
     def to_bool(self) -> bool:
         return (
             self._same_order_bool(
-                self.e1.x_start, self.e1.x_end, self.e2.x_start, self.e2.x_end
+                self.edge1.x_start,
+                self.edge1.x_end,
+                self.edge2.x_start,
+                self.edge2.x_end,
             )
             and self._same_order_bool(
-                self.e1.y_start, self.e1.y_end, self.e2.y_start, self.e2.y_end
+                self.edge1.y_start,
+                self.edge1.y_end,
+                self.edge2.y_start,
+                self.edge2.y_end,
             ),
         )
 
@@ -340,8 +364,9 @@ class GridEdgeSMT:
         self._quick_check()
 
         self.solver = z3.Solver()
-        self.coords_x = {node: z3.Int(f"x_{node}") for node in self.nodes}
-        self.coords_y = {node: z3.Int(f"y_{node}") for node in self.nodes}
+        self.coords = {
+            node: (z3.Int(f"x_{node}"), z3.Int(f"y_{node}")) for node in self.nodes
+        }
 
         self._install_bounds()
         self._install_distinctness()
@@ -366,8 +391,8 @@ class GridEdgeSMT:
             m = self.solver.model()
             coords = {
                 node: (
-                    m.evaluate(self.coords_x[node], model_completion=True).as_long(),
-                    m.evaluate(self.coords_y[node], model_completion=True).as_long(),
+                    m.evaluate(self.coords[node][0], model_completion=True).as_long(),
+                    m.evaluate(self.coords[node][1], model_completion=True).as_long(),
                 )
                 for node in self.nodes
             }
@@ -389,11 +414,16 @@ class GridEdgeSMT:
         self._solution = None
         return False
 
-    def add_symmetry_break(self, pin_node: int, x_val: int = 0, y_val: int = 0) -> None:
+    def add_symmetry_break(
+        self, pin_node: Node, x_val: int = 0, y_val: int = 0
+    ) -> None:
         """Pin a given node to a fixed coordinate to break symmetries."""
-        self.solver.add(
-            self.coords_x[pin_node] == x_val, self.coords_y[pin_node] == y_val
-        )
+        if pin_node in self.nodes:
+            self.solver.add(
+                self.coords[pin_node][0] == x_val, self.coords[pin_node][1] == y_val
+            )
+        else:
+            logger.error(f"pin node:{pin_node} is not in nodes:{self.nodes}")
 
     def block_current_model(self) -> None:
         """
@@ -404,8 +434,8 @@ class GridEdgeSMT:
         for node in self.nodes:
             equalities.append(
                 z3.And(
-                    self.coords_x[node] == m[self.coords_x[node]],
-                    self.coords_y[node] == m[self.coords_y[node]],
+                    self.coords[node][0] == m[self.coords[node][0]],
+                    self.coords[node][1] == m[self.coords[node][1]],
                 )
             )
         # Block the entire coordinate assignment
@@ -444,10 +474,10 @@ class GridEdgeSMT:
         b = self.cfg.bounds
         for node in self.nodes:
             self.solver.add(
-                self.coords_x[node] >= b.xmin,
-                self.coords_x[node] < b.xmax,
-                self.coords_y[node] >= b.ymin,
-                self.coords_y[node] < b.ymax,
+                self.coords[node][0] >= b.xmin,
+                self.coords[node][0] < b.xmax,
+                self.coords[node][1] >= b.ymin,
+                self.coords[node][1] < b.ymax,
             )
 
     def _install_distinctness(self) -> None:
@@ -457,19 +487,15 @@ class GridEdgeSMT:
             for node in group:
                 gid[node] = i
 
-        nodes_num = len(self.nodes)
-        for i in range(nodes_num):
-            node_i = self.nodes[i]
-            for j in range(i + 1, nodes_num):
-                node_j = self.nodes[j]
-
+        for i, node_i in enumerate(self.nodes):
+            for node_j in self.nodes[i + 1 :]:
                 same_group = gid[node_i] != -1 and gid[node_i] == gid[node_j]
                 if not same_group:
                     # Enforce distinct coordinates for nodes across groups / ungrouped
                     self.solver.add(
                         z3.Or(
-                            self.coords_x[node_i] != self.coords_x[node_j],
-                            self.coords_y[node_i] != self.coords_y[node_j],
+                            self.coords[node_i][0] != self.coords[node_j][0],
+                            self.coords[node_i][1] != self.coords[node_j][1],
                         )
                     )
                 # else: permissive — may coincide or differ; no constraint
@@ -502,25 +528,20 @@ class GridEdgeSMT:
 
     def _is_zero_length(self, u: Node, v: Node) -> z3.BoolRef:
         return z3.And(
-            self.coords_x[u] == self.coords_x[v], self.coords_y[u] == self.coords_y[v]
+            self.coords[u][0] == self.coords[v][0],
+            self.coords[u][1] == self.coords[v][1],
         )
 
     def _install_edge_pair_constraints(self) -> None:
         for es in self.edge_sets:
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
-                edge1 = DirectedLine(  # u1->v1
-                    x_start=self.coords_x[u1],
-                    x_end=self.coords_x[v1],
-                    y_start=self.coords_y[u1],
-                    y_end=self.coords_y[v1],
-                )
-                edge2 = DirectedLine(  # u2->v2
-                    x_start=self.coords_x[u2],
-                    x_end=self.coords_x[v2],
-                    y_start=self.coords_y[u2],
-                    y_end=self.coords_y[v2],
-                )
-                pred = self.predicate(e1=edge1, e2=edge2).check()
+                edge1 = DirectedLine.from_nodes(
+                    start=self.coords[u1], end=self.coords[v1]
+                )  # u1->v1
+                edge2 = DirectedLine.from_nodes(
+                    start=self.coords[u2], end=self.coords[v2]
+                )  # u2->v2
+                pred = self.predicate(edge1=edge1, edge2=edge2).check()
                 if self.cfg.include_zero_length_edges:
                     # Always enforce predicate (even if an edge collapses to a point)
                     self.solver.add(pred)
@@ -626,7 +647,7 @@ class GridSolution:
 
     def _verify_edge(self, edges: Sequence[Tuple[Node, Node]]) -> bool:
         for u, v in edges:
-            if u >= self.nodes_num and v >= self.nodes_num:
+            if (u not in self.nodes) or (v not in self.nodes):
                 return False
         return True
 
@@ -651,10 +672,8 @@ class GridSolution:
                 return False
 
         # 2) distinctness except within same group
-        for i in range(self.nodes_num):
-            node_i = self.nodes[i]
-            for j in range(i + 1, self.nodes_num):
-                node_j = self.nodes[j]
+        for i, node_i in enumerate(self.nodes[:-1]):
+            for node_j in self.nodes[i + 1 :]:
                 if not self._different_or_same_allowed(node_i, node_j):
                     logger.error(f"{node_i} and {node_j} wrong")
                     logger.error(
@@ -666,28 +685,18 @@ class GridSolution:
         # 3) edge-set pairwise predicate
         # Evaluate predicate on ints for each required pair
         for es in self.edge_sets:
-            edges = list(es.edges)
-            if not self._verify_edge(edges):
+            if not self._verify_edge(es.edges):
                 return False
 
-            for (u1, v1), (u2, v2) in self._iter_edge_pairs(edges):
+            for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
                 # loop / zero-length policy
                 if not self.cfg.include_zero_length_edges:
                     if self._edge_zero_length(u1, v1) or self._edge_zero_length(u2, v2):
                         continue
                 # Fetch coordinates
-                e1 = DirectedLine(
-                    x_start=self.coords[u1][0],
-                    x_end=self.coords[v1][0],
-                    y_start=self.coords[u1][1],
-                    y_end=self.coords[v1][1],
-                )
-                e2 = DirectedLine(
-                    x_start=self.coords[u2][0],
-                    x_end=self.coords[v2][0],
-                    y_start=self.coords[u2][0],
-                    y_end=self.coords[v2][1],
-                )
+                e1 = DirectedLine.from_nodes(start=self.coords[u1], end=self.coords[v1])
+                e2 = DirectedLine.from_nodes(start=self.coords[u2], end=self.coords[v2])
+
                 if not predicate(e1, e2).check():
                     logger.error(f"{e1} and {e2} wrong")
                     return False
