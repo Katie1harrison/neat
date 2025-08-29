@@ -342,6 +342,13 @@ class GridEdgeSMT:
         self.groups = self._validate_and_freeze_groups(collapsible_groups or [])
         self.cfg = config or ModelConfig()
 
+        logger.debug(
+            f"Initializing GridEdgeSMT with {len(self.edge_sets)} edge sets"
+            f"and {len(self.nodes)} nodes",
+        )
+        if self.groups:
+            logger.debug(f"Collapsible groups: {self.groups}")
+
         self._solution: Optional[GridSolution] = None
         self.last_soultion: Optional[GridSolution] = None
 
@@ -363,6 +370,7 @@ class GridEdgeSMT:
         logger.info(f"begin solve, config:\n{self.cfg}")
         self._quick_check()
 
+        logger.debug(f"Applying constraints for {len(self.nodes)} nodes")
         self.solver = z3.Solver()
         self.coords = {
             node: (z3.Int(f"x_{node}"), z3.Int(f"y_{node}")) for node in self.nodes
@@ -383,9 +391,12 @@ class GridEdgeSMT:
         On UNSAT/UNKNOWN returns False
         """
         if timeout_ms is not None:
+            logger.debug(f"Setting solver timeout to {timeout_ms} ms")
             self.solver.set(timeout=timeout_ms)
 
+        logger.debug("Invoking solver.check()")
         status = self.solver.check()
+        logger.debug(f"Solver finished with status: {status}")
 
         if status == z3.sat:
             m = self.solver.model()
@@ -411,6 +422,7 @@ class GridEdgeSMT:
             self._solution = None
             return False
 
+        logger.warning("Solver returned UNSAT")
         self._solution = None
         return False
 
@@ -422,6 +434,7 @@ class GridEdgeSMT:
             self.solver.add(
                 self.coords[pin_node][0] == x_val, self.coords[pin_node][1] == y_val
             )
+            logger.debug(f"Pinned node {pin_node} to ({x_val}, {y_val})")
         else:
             logger.error(f"pin node:{pin_node} is not in nodes:{self.nodes}")
 
@@ -440,6 +453,7 @@ class GridEdgeSMT:
             )
         # Block the entire coordinate assignment
         self.solver.add(z3.Not(z3.And(*equalities)))
+        logger.debug("Blocked current model to search for a new solution")
 
     # ----- internals -----
     def _validate_and_freeze_groups(
@@ -472,7 +486,9 @@ class GridEdgeSMT:
             logger.critical("this model is unbound")
             return
         b = self.cfg.bounds
+        logger.debug(f"Applying bounds {b}")
         for node in self.nodes:
+            logger.debug(f"Adding bounds for node {node}")
             self.solver.add(
                 self.coords[node][0] >= b.xmin,
                 self.coords[node][0] < b.xmax,
@@ -481,16 +497,23 @@ class GridEdgeSMT:
             )
 
     def _install_distinctness(self) -> None:
+        logger.debug(
+            f"Installing distinctness constraints across {len(self.nodes)} nodes"
+        )
         # Build quick map: node -> group id or -1
         gid = {node: -1 for node in self.nodes}
         for i, group in enumerate(self.groups):
             for node in group:
                 gid[node] = i
+        logger.debug(f"Group mapping: {gid}")
 
         for i, node_i in enumerate(self.nodes):
             for node_j in self.nodes[i + 1 :]:
                 same_group = gid[node_i] != -1 and gid[node_i] == gid[node_j]
                 if not same_group:
+                    logger.debug(
+                        f"Adding distinctness constraint between {node_i} and {node_j}"
+                    )
                     # Enforce distinct coordinates for nodes across groups / ungrouped
                     self.solver.add(
                         z3.Or(
@@ -533,7 +556,9 @@ class GridEdgeSMT:
         )
 
     def _install_edge_pair_constraints(self) -> None:
+        logger.debug("Installing edge pair constraints")
         for es in self.edge_sets:
+            logger.debug(f"Processing edge set {es.name} with {len(es.edges)} edges")
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
                 edge1 = DirectedLine.from_nodes(
                     start=self.coords[u1], end=self.coords[v1]
@@ -664,7 +689,8 @@ class GridSolution:
         `predicate` can be an EdgePairPredicate instance or a callable
         with signature (xu,yu,xv,yv, xa,ya,xb,yb) -> bool.
         """
-        logger.debug(f"cfg: {self.cfg}")
+        logger.info(f"Verifying solution for {self.node_num} nodes")
+        logger.debug(f"Using configuration: {self.cfg}")
         # 1) bounds
         for node, (x, y) in self.coords.items():
             if not self._in_bounds(x, y):
@@ -685,7 +711,9 @@ class GridSolution:
         # 3) edge-set pairwise predicate
         # Evaluate predicate on ints for each required pair
         for es in self.edge_sets:
+            logger.debug(f"Verifying edge set {es.name} with {len(es.edges)} edges")
             if not self._verify_edge(es.edges):
+                logger.error(f"Edge set {es.name} contains unknown nodes")
                 return False
 
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
