@@ -3,7 +3,15 @@
 import numpy as np
 from qldpc import codes
 
-import qec.scheduler as scheduler
+from qec.scheduler import (
+    CircuitScheduler,
+    ScheduleProblem,
+    bipartite_edge_coloring_heuristic,
+    convert_edge_coloring_schedule,
+    convert_smt_schedule,
+    max_row_column_weight,
+    parity_check_to_bipartite,
+)
 
 
 def Auto_SM_Compiler(code, cp_sat=False):
@@ -26,8 +34,8 @@ def Auto_SM_Compiler(code, cp_sat=False):
     print("hx_matrix shape:", hx_matrix.shape)
     print("hz_matrix shape:", hz_matrix.shape)
 
-    max_row_weight_x, max_col_weight_x = scheduler.max_row_column_weight(hx_matrix)
-    max_row_weight_z, max_col_weight_z = scheduler.max_row_column_weight(hz_matrix)
+    max_row_weight_x, max_col_weight_x = max_row_column_weight(hx_matrix)
+    max_row_weight_z, max_col_weight_z = max_row_column_weight(hz_matrix)
     tanner_graph_degree = max(
         [
             max_row_weight_x,
@@ -78,15 +86,14 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
     """1. Naive Scheduling"""
     print("========= 1. Naive Scheduling =========")
-    combined_depth, schedule_x, schedule_z = scheduler.naive_schedule(
-        hx_matrix,
-        hz_matrix,
-        ancilla_qubits_x_list=x_ancilla_qubits,
-        ancilla_qubits_z_list=z_ancilla_qubits,
-        data_qubit_list=data_qubits,
+    problem = ScheduleProblem(
+        hx_matrix, hz_matrix, x_ancilla_qubits, z_ancilla_qubits, data_qubits
     )
-    naive_schedule = schedule_x + schedule_z
-    naive_depth = len(naive_schedule)
+    sched = CircuitScheduler(problem)
+    naive_result = sched.naive()
+    schedule_x, schedule_z = naive_result.schedule_x, naive_result.schedule_z
+    naive_schedule = naive_result.combined
+    naive_depth = naive_result.depth
     print("schedule_x = ", schedule_x)
     print("schedule_z = ", schedule_z)
 
@@ -96,25 +103,21 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
     """2. Color-Based Scheduling"""
     print("========= 2. Color-Based Scheduling =========")
-    G = scheduler.parity_check_to_bipartite(
+    G = parity_check_to_bipartite(
         hx_matrix, ancilla_qubits=x_ancilla_qubits, data_qubits=data_qubits
     )
 
-    coloring = scheduler.bipartite_edge_coloring_heuristic(G)
+    coloring = bipartite_edge_coloring_heuristic(G)
 
-    schedule_x = scheduler.convert_edge_coloring_schedule(
-        edge_coloring=coloring, type="X"
-    )
+    schedule_x = convert_edge_coloring_schedule(edge_coloring=coloring, type="X")
 
-    G = scheduler.parity_check_to_bipartite(
+    G = parity_check_to_bipartite(
         hz_matrix, ancilla_qubits=z_ancilla_qubits, data_qubits=data_qubits
     )
 
-    coloring = scheduler.bipartite_edge_coloring_heuristic(G)
+    coloring = bipartite_edge_coloring_heuristic(G)
 
-    schedule_z = scheduler.convert_edge_coloring_schedule(
-        edge_coloring=coloring, type="Z"
-    )
+    schedule_z = convert_edge_coloring_schedule(edge_coloring=coloring, type="Z")
 
     print("schedule_x = ", schedule_x)
     print("schedule_z = ", schedule_z)
@@ -130,10 +133,8 @@ def Auto_SM_Compiler(code, cp_sat=False):
     print("========= 3. SMT-Based Scheduling =========")
     max_attempts = 2 * tanner_graph_degree
 
-    result = scheduler.find_minimal_T_max(
-        hx_matrix,
-        hz_matrix,
-        start_T_max=tanner_graph_degree,
+    result = sched.find_minimal_t_max(
+        start_t_max=tanner_graph_degree,
         max_attempts=max_attempts,
         cp_sat=cp_sat,
     )
@@ -146,9 +147,9 @@ def Auto_SM_Compiler(code, cp_sat=False):
     else:
         print("No solution found within the attempt limit.")
 
-    combined_depth, schedule_x, schedule_z = scheduler.convert_smt_schedule(
-        TX=start_times_x,
-        TZ=start_times_z,
+    combined_depth, schedule_x, schedule_z = convert_smt_schedule(
+        time_x=start_times_x,
+        time_z=start_times_z,
         ancilla_qubits_x=x_ancilla_qubits,
         ancilla_qubits_z=z_ancilla_qubits,
         data_qubits=data_qubits,
