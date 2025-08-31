@@ -39,10 +39,10 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
     max_attempts = 2 * tanner_graph_degree
 
-    result = scheduler.find_minimal_T_max(
+    result = scheduler.find_minimal_t_max(
         hx_matrix,
         hz_matrix,
-        start_T_max=tanner_graph_degree,
+        start_t_max=tanner_graph_degree,
         max_attempts=max_attempts,
         cp_sat=cp_sat,
     )
@@ -56,8 +56,8 @@ def Auto_SM_Compiler(code, cp_sat=False):
         print("No solution found within the attempt limit.")
 
     combined_depth, schedule_x, schedule_z = scheduler.convert_smt_schedule(
-        TX=start_times_x,
-        TZ=start_times_z,
+        time_x=start_times_x,
+        time_z=start_times_z,
         ancilla_qubits_x=x_ancilla_qubits,
         ancilla_qubits_z=z_ancilla_qubits,
         data_qubits=data_qubits,
@@ -78,7 +78,7 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
 
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(4, 4)
+    qecc = codes.SurfaceCode(10, 10)
     logger.remove()
     logger.add(sink="test.log", level="DEBUG")
 
@@ -163,7 +163,7 @@ if __name__ == "__main__":
         print(model.last_soultion)
     else:
         print("UNSAT, try del edges")
-        model.edge_sets.pop()
+        model.edge_sets_pop()
         model.apply_constraints()
         while not model.solve():
             print(model.edge_sets)
