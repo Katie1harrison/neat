@@ -300,21 +300,23 @@ class EdgeSet:
 
     name: Union[str, int]
     edges: Sequence[DirectedEdge]
-    nodes: set[Node] = field(init=False)
 
     def __post_init__(self) -> None:
         """Ensure no duplicate edges are present."""
         assert len(self.edges) == len(set(self.edges))
 
+    def copy(self):
+        """deep copy to avoid shared state"""
+        return deepcopy(self)
+
+    @property
+    def nodes(self)-> set[Node]:
+        """return all nodes in this edge set"""
         # add nodes
         temp_nodes = []
         for edge in self.edges:
             temp_nodes.extend(edge)
-        self.nodes = set(temp_nodes)
-
-    def copy(self):
-        """deep copy to avoid shared state"""
-        return deepcopy(self)
+        return set(temp_nodes)
 
 
 class GridEdgeSMT:
@@ -336,7 +338,6 @@ class GridEdgeSMT:
         config: Optional[ModelConfig] = None,
     ) -> None:  # pylint: disable=too-many-arguments
         self.edge_sets = edge_sets
-        self.nodes: list[Node] = list(set().union(*(es.nodes for es in edge_sets)))
 
         self.predicate = predicate
         self.groups = self._validate_and_freeze_groups(collapsible_groups or [])
@@ -354,14 +355,18 @@ class GridEdgeSMT:
 
         self.apply_constraints()
 
+    @property
+    def nodes(self)-> list[Node]:
+        return list(set().union(*(es.nodes for es in self.edge_sets)))
+
     def _quick_check(self) -> bool:
         nodes_num = len(self.nodes)
         if self.cfg.bounds:
-            collapsibled_list: list[Node] = []
+            collapsible_list: list[Node] = []
             for group in self.groups:
-                collapsibled_list.extend(group)
+                collapsible_list.extend(group)
 
-            assert self.cfg.bounds.size() > nodes_num - len(set(collapsibled_list))
+            assert self.cfg.bounds.size() > nodes_num - len(set(collapsible_list))
 
         return True
 
@@ -379,6 +384,13 @@ class GridEdgeSMT:
         self._install_bounds()
         self._install_distinctness()
         self._install_edge_pair_constraints()
+
+    def edge_sets_pop(self):
+        assert self.edge_sets, "there should some edge sets in this problem"
+        assert self.edge_sets[-1].edges, ValueError("a null list")
+        self.edge_sets[-1].edges.pop()
+        if len(self.edge_sets[-1].edges) == 0:
+            self.edge_sets.pop()
 
     @property
     def solution(self) -> Optional[GridSolution]:
@@ -617,7 +629,7 @@ class GridSolution:
                         f"Node {node} appears in multiple collapsible groups."
                     )
                 gid[node] = i
-        for node in range(self.nodes_num):
+        for node in self.nodes:
             if not gid.get(node):
                 gid[node] = -1
 
@@ -689,8 +701,10 @@ class GridSolution:
         `predicate` can be an EdgePairPredicate instance or a callable
         with signature (xu,yu,xv,yv, xa,ya,xb,yb) -> bool.
         """
-        logger.info(f"Verifying solution for {self.node_num} nodes")
+        logger.info(f"Verifying solution for {self.nodes_num} nodes")
         logger.debug(f"Using configuration: {self.cfg}")
+        logger.debug(f"nodes group: {self.groups}")
+        logger.debug(f"nodes group id: {self._gid}")
         # 1) bounds
         for node, (x, y) in self.coords.items():
             if not self._in_bounds(x, y):
