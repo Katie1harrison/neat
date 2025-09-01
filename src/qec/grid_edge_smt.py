@@ -9,20 +9,14 @@ verify concrete solutions.
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from copy import deepcopy
-from dataclasses import dataclass, field
-from typing import (
-    Dict,
-    Iterator,
-    List,
-    Optional,
-    Sequence,
-    Tuple,
-    Type,
-    Union,
-)
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
+import matplotlib.pyplot as plt
 import z3
 from loguru import logger
 
@@ -311,12 +305,8 @@ class EdgeSet:
 
     @property
     def nodes(self) -> set[Node]:
-        """return all nodes in this edge set"""
-        # add nodes
-        temp_nodes = []
-        for edge in self.edges:
-            temp_nodes.extend(edge)
-        return set(temp_nodes)
+        """Return all nodes in this edge set."""
+        return {node for edge in self.edges for node in edge}
 
 
 class GridEdgeSMT:
@@ -635,6 +625,46 @@ class GridSolution:
 
         self._gid = gid
 
+    def to_json(self, path: Union[str, Path]) -> None:
+        """Export this solution to a JSON file."""
+        data: dict[str, Any] = {
+            "coords": {str(node): list(pos) for node, pos in self.coords.items()},
+            "edge_sets": [
+                {
+                    "name": str(es.name),
+                    "edges": [(str(u), str(v)) for (u, v) in es.edges],
+                }
+                for es in self.edge_sets
+            ],
+            "collapsible_groups": [
+                [str(node) for node in group] for group in self.groups
+            ],
+            "config": asdict(self.cfg) if self.cfg else None,
+        }
+
+        Path(path).write_text(json.dumps(data, indent=2))
+
+    @classmethod
+    def from_json(cls, path: str | Path) -> "GridSolution":
+        """Load a solution from a JSON file."""
+        raw = json.loads(Path(path).read_text())
+
+        coords = {node: tuple(pos) for node, pos in raw["coords"].items()}
+
+        edge_sets = [
+            EdgeSet(
+                name=es["name"],
+                edges=[(u, v) for u, v in es["edges"]],
+            )
+            for es in raw["edge_sets"]
+        ]
+
+        groups = [[node for node in group] for group in raw["collapsible_groups"]]
+
+        config = ModelConfig.from_dict(raw["config"]) if raw["config"] else None
+
+        return cls(coords, edge_sets, collapsible_groups=groups, config=config)
+
     # --- helpers ---
 
     def _in_bounds(self, x: int, y: int) -> bool:
@@ -750,3 +780,22 @@ class GridSolution:
         for node, (x, y) in self.coords.items():
             lines.append(f"  node {node}: ({x}, {y})")
         return "\n".join(lines)
+
+    def visualize(self, path: Union[str, Path]) -> None:
+        """Visualize node coordinates and optionally edges."""
+        fig, ax = plt.subplots()
+
+        # plot nodes
+        xs = [pos[0] for pos in self.coords.values()]
+        ys = [pos[1] for pos in self.coords.values()]
+        ax.scatter(xs, ys, s=100, zorder=2)
+
+        draw_points: list = []
+        # annotate node labels
+        for node, (x, y) in self.coords.items():
+            if (x, y) not in draw_points:
+                ax.text(x, y + 0.2, str(node), ha="center", fontsize=9)
+                draw_points.append((x, y))
+        ax.set_aspect("equal", adjustable="box")
+        ax.set_title("GridSolution Visualization")
+        plt.savefig(path)

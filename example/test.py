@@ -161,6 +161,8 @@ if __name__ == "__main__":
             model.apply_constraints()
 
         print(model.last_solution)
+        model.last_solution.visualize("test.pdf")
+
     else:
         print("UNSAT, try del edges")
         model.edge_sets_pop()
@@ -183,3 +185,5 @@ if __name__ == "__main__":
 
         print(model.last_solution)
         print(model.last_solution.verify(NoStrictCrossing))
+        model.last_solution.to_json("test.json")
+        model.last_solution.visualize("test.pdf")
