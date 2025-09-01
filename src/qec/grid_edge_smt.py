@@ -310,7 +310,7 @@ class EdgeSet:
         return deepcopy(self)
 
     @property
-    def nodes(self)-> set[Node]:
+    def nodes(self) -> set[Node]:
         """return all nodes in this edge set"""
         # add nodes
         temp_nodes = []
@@ -351,12 +351,12 @@ class GridEdgeSMT:
             logger.debug(f"Collapsible groups: {self.groups}")
 
         self._solution: Optional[GridSolution] = None
-        self.last_soultion: Optional[GridSolution] = None
+        self.last_solution: Optional[GridSolution] = None
 
         self.apply_constraints()
 
     @property
-    def nodes(self)-> list[Node]:
+    def nodes(self) -> list[Node]:
         return list(set().union(*(es.nodes for es in self.edge_sets)))
 
     def _quick_check(self) -> bool:
@@ -425,7 +425,7 @@ class GridEdgeSMT:
                 collapsible_groups=deepcopy(self.groups),
                 config=self.cfg.copy(),
             )
-            self.last_soultion = self._solution
+            self.last_solution = self._solution
             return True
 
         if status == z3.unknown:

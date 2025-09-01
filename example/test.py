@@ -160,7 +160,7 @@ if __name__ == "__main__":
             model.cfg.bounds.dec()
             model.apply_constraints()
 
-        print(model.last_soultion)
+        print(model.last_solution)
     else:
         print("UNSAT, try del edges")
         model.edge_sets_pop()
@@ -181,5 +181,5 @@ if __name__ == "__main__":
             model.cfg.bounds.dec()
             model.apply_constraints()
 
-        print(model.last_soultion)
-        print(model.last_soultion.verify(NoStrictCrossing))
+        print(model.last_solution)
+        print(model.last_solution.verify(NoStrictCrossing))
