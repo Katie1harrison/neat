@@ -78,7 +78,7 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
 
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(10, 10)
+    qecc = codes.SurfaceCode(3, 3)
     logger.remove()
     logger.add(sink="test.log", level="DEBUG")
 
@@ -167,7 +167,7 @@ if __name__ == "__main__":
         model.apply_constraints()
         while not model.solve():
             print(model.edge_sets)
-            model.edge_sets.pop()
+            model.edge_sets_pop()
             model.apply_constraints()
 
         print(f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}")
