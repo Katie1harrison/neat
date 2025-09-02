@@ -188,5 +188,6 @@ if __name__ == "__main__":
 
         print(model.last_solution)
         print(model.last_solution.verify(NoStrictCrossing))
+        print(len(model.last_solution.edge_sets))
         i += 1
         model.last_solution.visualize().savefig(f"{i}.png")

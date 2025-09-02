@@ -388,14 +388,24 @@ class GridEdgeSMT:
             for group in self.groups:
                 collapsible_list.extend(group)
 
-            assert self.cfg.bounds.size() > nodes_num - len(set(collapsible_list))
+            # the node num in the grid should bigger
+            # than the nodes number in this sat problem
+            if self.cfg.bounds.size() <= nodes_num - len(set(collapsible_list)):
+                return False
+
+        if self.predicate == NoStrictCrossing:
+            for es in self.edge_sets:
+                for n, m in es.edges:
+                    # in some predicate function, the reverse edge is disallowed,
+                    # e.g. NoStrictCrossing
+                    if (m, n) in es.edges:
+                        return False
 
         return True
 
     def apply_constraints(self) -> None:
         """Create all solver variables and install global constraints."""
         logger.info(f"begin solve, config:\n{self.cfg}")
-        self._quick_check()
 
         logger.debug(f"Applying constraints for {self.nodes} nodes")
         logger.debug(f"Edge sets: {self.edge_sets}")
@@ -470,6 +480,11 @@ class GridEdgeSMT:
         Run the solver once. Returns True on SAT and caches a GridSolution.
         On UNSAT/UNKNOWN returns False
         """
+
+        if not self._quick_check():
+            logger.critical("unSAT problem check by quick check")
+            return False
+
         if timeout_ms is not None:
             logger.debug(f"Setting solver timeout to {timeout_ms} ms")
             self.solver.set(timeout=timeout_ms)
