@@ -174,7 +174,7 @@ if __name__ == "__main__":
         print(f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}")
 
         print("unbound sat")
-        model.last_solution.visualize().savefig("0.png")
+        model.last_solution.visualize_static("0.png")
         model.cfg.bounds = model.last_solution.cfg.bounds
         model.apply_constraints()
 
@@ -184,10 +184,11 @@ if __name__ == "__main__":
             model.cfg.bounds.dec()
             model.apply_constraints()
             i += 1
-            model.last_solution.visualize().savefig(f"{i}.png")
+            model.last_solution.visualize_static(f"{i}.png")
 
         print(model.last_solution)
         print(model.last_solution.verify(NoStrictCrossing))
         print(len(model.last_solution.edge_sets))
         i += 1
-        model.last_solution.visualize().savefig(f"{i}.png")
+        model.last_solution.to_json("test.json")
+        model.last_solution.visualize_static(f"{i}.png")

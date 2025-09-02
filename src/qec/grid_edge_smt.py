@@ -737,13 +737,11 @@ class GridSolution:
             "edge_sets": [
                 {
                     "name": str(es.name),
-                    "edges": [(str(u), str(v)) for (u, v) in es.edges],
+                    "edges": [(u, v) for (u, v) in es.edges],
                 }
                 for es in self.edge_sets
             ],
-            "collapsible_groups": [
-                [str(node) for node in group] for group in self.groups
-            ],
+            "collapsible_groups": [[node for node in group] for group in self.groups],
             "config": asdict(self.cfg) if self.cfg else None,
         }
 
@@ -754,17 +752,17 @@ class GridSolution:
         """Load a solution from a JSON file."""
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
 
-        coords = {node: tuple(pos) for node, pos in raw["coords"].items()}
+        coords = {Node(node): tuple(pos) for node, pos in raw["coords"].items()}
 
         edge_sets = [
             EdgeSet(
                 name=es["name"],
-                edges=list(es.get("edges")),
+                edges=[(Node(u), Node(v)) for u, v in es.get("edges")],
             )
             for es in raw["edge_sets"]
         ]
 
-        groups = [list(group) for group in raw["collapsible_groups"]]
+        groups = [[Node(u) for u in group] for group in raw["collapsible_groups"]]
 
         config = (
             ModelConfig.from_dict(raw["config"]) if raw["config"] else ModelConfig()
@@ -890,7 +888,7 @@ class GridSolution:
             lines.append(f"  node {node}: ({x}, {y})")
         return "\n".join(lines)
 
-    def visualize(self) -> None:
+    def visualize_static(self, path: Union[Path, str] = None) -> None:
         """Visualize node coordinates and optionally edges."""
         _, ax = plt.subplots()
 
@@ -920,4 +918,29 @@ class GridSolution:
         # ax.set_aspect("equal", adjustable="box")
         ax.set_title("GridSolution Visualization")
 
-        return plt
+        if path:
+            plt.savefig(path)
+        return ax, plt
+
+    def visualize_move(self, folderPath: Path) -> None:
+        """
+        Visualize movements for each edge set and save as separate figures.
+        """
+        # make sure output folder exists
+        folderPath.mkdir(parents=True, exist_ok=True)
+
+        for i, edge_set in enumerate(self.edge_sets):
+            ax, plt = self.visualize_static()
+
+            # draw edges
+            for u, v in edge_set.edges:
+                x1, y1 = self.coords[u]
+                x2, y2 = self.coords[v]
+                ax.plot(
+                    [x1, x2], [y1, y2], color="gray", alpha=0.5, zorder=1, linewidth=1.2
+                )
+
+            # save figure
+            save_path = folderPath / f"move_{i}.png"
+            plt.savefig(save_path, dpi=150, bbox_inches="tight")
+            plt.close()
