@@ -16,9 +16,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
+import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import z3
 from loguru import logger
+from matplotlib.patches import FancyArrowPatch
 
 Node = int
 
@@ -719,10 +721,10 @@ class GridSolution:
         if not self.cfg.bounds:
             xs = [pos[0] for pos in self.coords.values()]
             ys = [pos[1] for pos in self.coords.values()]
-            x_min, x_max = min(xs), max(xs)
-            y_min, y_max = min(ys), max(ys)
+            xy_min = min(min(xs), min(ys))
+            xy_max = max(max(xs), max(ys))
             self.cfg.bounds = Bounds(
-                xmax=x_max + 1, ymax=y_max + 1, xmin=x_min, ymin=y_min
+                xmax=xy_max + 1, ymax=xy_max + 1, xmin=xy_min, ymin=xy_min
             )
 
         # Build node -> group id map (-1 if not in any group)
@@ -902,8 +904,12 @@ class GridSolution:
             lines.append(f"  node {node}: ({x}, {y})")
         return "\n".join(lines)
 
-    def visualize_static(self, path: Union[Path, str] = None) -> None:
+    def visualize_static(
+        self, path: Union[Path, str] = None, show_nodes: list[Node] = None
+    ) -> None:
         """Visualize node coordinates and optionally edges."""
+        if not show_nodes:
+            show_nodes = self.nodes
         _, ax = plt.subplots()
 
         margin = 0.5
@@ -927,6 +933,8 @@ class GridSolution:
                 draw_group.add(self._gid[node])
             else:
                 ax.scatter(x, y, c=normal_fill, s=100, zorder=2, edgecolors=normal_edge)
+
+            if node in show_nodes:
                 ax.text(x + 0.1, y + 0.1, str(node), ha="left", va="bottom", fontsize=9)
 
         # ax.set_aspect("equal", adjustable="box")
@@ -944,15 +952,23 @@ class GridSolution:
         folderPath.mkdir(parents=True, exist_ok=True)
 
         for i, edge_set in enumerate(self.edge_sets):
-            ax, plt = self.visualize_static()
+            ax, plt = self.visualize_static(show_nodes=edge_set.nodes)
 
             # draw edges
-            for u, v in edge_set.edges:
+            for idx, (u, v) in enumerate(edge_set.edges):
                 x1, y1 = self.coords[u]
                 x2, y2 = self.coords[v]
-                ax.plot(
-                    [x1, x2], [y1, y2], color="gray", alpha=0.5, zorder=1, linewidth=1.2
+                arrow = FancyArrowPatch(
+                    (x1, y1),
+                    (x2, y2),
+                    arrowstyle="-|>",
+                    # color= "#008000",
+                    color=cm.get_cmap("tab10")(idx % 10),
+                    linewidth=1.2,
+                    alpha=0.7,
+                    mutation_scale=12,  # arrow head size
                 )
+                ax.add_patch(arrow)
 
             # save figure
             save_path = folderPath / f"move_{i}.png"
