@@ -3,10 +3,10 @@
 import numpy as np
 from loguru import logger
 from qldpc import codes
+from sympy import symbols
 
 import qec.scheduler as scheduler
 from qec.grid_edge_smt import (
-    Bounds,
     EdgeSet,
     GridEdgeSMT,
     ModelConfig,
@@ -78,7 +78,12 @@ def Auto_SM_Compiler(code, cp_sat=False):
 
 
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(3, 3)
+    qecc = codes.SurfaceCode(11, 11)
+    x, y = symbols("x y")
+    poly_a = x + 1 + y**2
+    poly_b = y + 1 + x**2
+    l, m = 3, 3
+    qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
     logger.remove()
     logger.add(sink="test.log", level="DEBUG")
 
@@ -122,7 +127,6 @@ if __name__ == "__main__":
     print("Edge set by edge_id:")
     print(edge_sets)
 
-    bounds = Bounds(xmax=20, ymax=20)
     # bounds = None
 
     # Collapsible groups: nodes in the same tuple MAY coincide;
@@ -152,7 +156,7 @@ if __name__ == "__main__":
 
     if model.solve():
         print("unbound sat")
-        model.cfg.bounds = bounds
+        model.cfg.bounds = model.last_solution.cfg.bounds
         model.apply_constraints()
 
         while model.solve():

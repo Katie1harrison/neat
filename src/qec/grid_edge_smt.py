@@ -970,6 +970,7 @@ class GridSolution:
                 )
                 ax.add_patch(arrow)
 
+            ax.set_title(f"GridSolution Visualization of {edge_set.name}")
             # save figure
             save_path = folderPath / f"move_{i}.png"
             plt.savefig(save_path, dpi=150, bbox_inches="tight")
