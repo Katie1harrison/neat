@@ -161,6 +161,11 @@ if __name__ == "__main__":
             model.apply_constraints()
 
         print(model.last_solution)
+        print(model.last_solution.verify(NoStrictCrossing))
+        print(len(model.last_solution.edge_sets))
+        i += 1
+        model.last_solution.to_json("test.json")
+        model.last_solution.visualize_static(f"{i}.png")
 
     else:
         print("UNSAT, try del edges")

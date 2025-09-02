@@ -162,62 +162,75 @@ class NoStrictCrossing(EdgePairPredicate):
     to be the same (both increasing, both decreasing, or both equal).
     """
 
-    @staticmethod
-    def _same_order(
-        a_start: z3.ArithRef,
-        a_end: z3.ArithRef,
-        b_start: z3.ArithRef,
-        b_end: z3.ArithRef,
-    ) -> z3.BoolRef:
-        d1, d2 = a_start - a_end, b_start - b_end
-        # allowed iff both <, both >, or both == (no tie on only one axis)
-        return z3.Or(
-            z3.And(d1 < 0, d2 < 0),
-            z3.And(d1 > 0, d2 > 0),
-            z3.And(d1 == 0, d2 == 0),
-        )
-
     def to_z3(self) -> z3.BoolRef:
-        return z3.And(
-            self._same_order(
-                self.edge1.x_start,
-                self.edge1.x_end,
-                self.edge2.x_start,
-                self.edge2.x_end,
-            ),
-            self._same_order(
-                self.edge1.y_start,
-                self.edge1.y_end,
-                self.edge2.y_start,
-                self.edge2.y_end,
-            ),
+        a0, a1, a2, a3 = (
+            self.edge1.x_start,
+            self.edge1.x_end,
+            self.edge1.y_start,
+            self.edge1.y_end,
+        )
+        b0, b1, b2, b3 = (
+            self.edge2.x_start,
+            self.edge2.x_end,
+            self.edge2.y_start,
+            self.edge2.y_end,
         )
 
-    @staticmethod
-    def _same_order_bool(a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
-        d1, d2 = a_start - a_end, b_start - b_end
-        # allowed iff both <, both >, or both == (no tie on only one axis)
-        return (
-            ((d1 < 0) and (d2 < 0))
-            or ((d1 > 0) and (d2 > 0))
-            or ((d1 == 0) and (d2 == 0))
+        return z3.And(
+            z3.Not(z3.And(a0 == b0, a1 != b1)),
+            z3.Not(z3.And(a1 == b1, a0 != b0)),
+            z3.Not(z3.And(a0 < b0, a1 >= b1)),
+            z3.Not(z3.And(a0 > b0, a1 <= b1)),
+            z3.Not(z3.And(a2 == b2, a3 != b3)),
+            z3.Not(z3.And(a3 == b3, a2 != b2)),
+            z3.Not(z3.And(a2 < b2, a3 >= b3)),
+            z3.Not(z3.And(a2 > b2, a3 <= b3)),
         )
 
     def to_bool(self) -> bool:
-        return (
-            self._same_order_bool(
-                self.edge1.x_start,
-                self.edge1.x_end,
-                self.edge2.x_start,
-                self.edge2.x_end,
-            )
-            and self._same_order_bool(
-                self.edge1.y_start,
-                self.edge1.y_end,
-                self.edge2.y_start,
-                self.edge2.y_end,
-            ),
-        )
+        if (
+            self.edge1.x_start == self.edge2.x_start
+            and self.edge1.x_end != self.edge2.x_end
+        ):
+            return False
+        if (
+            self.edge1.x_end == self.edge2.x_end
+            and self.edge1.x_start != self.edge2.x_start
+        ):
+            return False
+        if (
+            self.edge1.x_start < self.edge2.x_start
+            and self.edge1.x_end >= self.edge2.x_end
+        ):
+            return False
+        if (
+            self.edge1.x_start > self.edge2.x_start
+            and self.edge1.x_end <= self.edge2.x_end
+        ):
+            return False
+
+        if (
+            self.edge1.y_start == self.edge2.y_start
+            and self.edge1.y_end != self.edge2.y_end
+        ):
+            return False
+        if (
+            self.edge1.y_end == self.edge2.y_end
+            and self.edge1.y_start != self.edge2.y_start
+        ):
+            return False
+        if (
+            self.edge1.y_start < self.edge2.y_start
+            and self.edge1.y_end >= self.edge2.y_end
+        ):
+            return False
+        if (
+            self.edge1.y_start > self.edge2.y_start
+            and self.edge1.y_end <= self.edge2.y_end
+        ):
+            return False
+
+        return True
 
 
 # -------------------------- Configuration & DTOs --------------------------
@@ -866,6 +879,7 @@ class GridSolution:
                 return False
 
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
+                logger.info(f"test {(u1, v1)} and {(u2, v2)}")
                 # loop / zero-length policy
                 if not self.cfg.include_zero_length_edges:
                     if self._edge_zero_length(u1, v1) or self._edge_zero_length(u2, v2):
