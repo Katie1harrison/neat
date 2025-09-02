@@ -130,7 +130,7 @@ if __name__ == "__main__":
     collapsible_groups = [group for group in collapsed if group]
     print("Collapsible groups:")
     print(collapsible_groups)
-    edge_sets = [EdgeSet(i, edges=set(edges)) for i, edges in edge_sets.items()]
+    edge_sets = [EdgeSet(i, edges=edges) for i, edges in edge_sets.items()]
 
     cfg = ModelConfig(
         bounds=None,
@@ -161,29 +161,32 @@ if __name__ == "__main__":
             model.apply_constraints()
 
         print(model.last_solution)
-        model.last_solution.visualize("test.pdf")
 
     else:
         print("UNSAT, try del edges")
-        model.edge_sets_pop()
+        model.edge_sets = model.edge_sets_split()
         model.apply_constraints()
         while not model.solve():
             print(model.edge_sets)
-            model.edge_sets_pop()
+            model.edge_sets = model.edge_sets_split()
             model.apply_constraints()
 
         print(f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}")
 
         print("unbound sat")
-        model.cfg.bounds = bounds
+        model.last_solution.visualize().savefig("0.png")
+        model.cfg.bounds = model.last_solution.cfg.bounds
         model.apply_constraints()
 
+        i = 0
         while model.solve():
             print(model.cfg.bounds)
             model.cfg.bounds.dec()
             model.apply_constraints()
+            i += 1
+            model.last_solution.visualize().savefig(f"{i}.png")
 
         print(model.last_solution)
         print(model.last_solution.verify(NoStrictCrossing))
-        model.last_solution.to_json("test.json")
-        model.last_solution.visualize("test.pdf")
+        i += 1
+        model.last_solution.visualize().savefig(f"{i}.png")

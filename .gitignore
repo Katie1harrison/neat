@@ -14,3 +14,6 @@ uv.lock
 
 .history/
 .vscode/
+*.png
+*.pdf
+*.json

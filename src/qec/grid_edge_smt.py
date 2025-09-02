@@ -268,6 +268,19 @@ class Bounds:
         """deep copy to avoid shared state"""
         return deepcopy(self)
 
+    @classmethod
+    def from_dict(cls, data) -> "Bounds":
+        """
+        Create a bounds from a dictionary, filling in defaults
+        for missing fields.
+        """
+        return cls(
+            xmin=data.get("xmin", 0),
+            xmax=data.get("xmax", 0),
+            ymin=data.get("ymin", 0),
+            ymax=data.get("ymax", 0),
+        )
+
 
 @dataclass()
 class ModelConfig:
@@ -287,13 +300,26 @@ class ModelConfig:
         """deep copy to avoid shared state"""
         return deepcopy(self)
 
+    @classmethod
+    def from_dict(cls, data: dict) -> "ModelConfig":
+        """
+        Create a ModelConfig from a dictionary, filling in defaults
+        for missing fields.
+        """
+        return cls(
+            bounds=Bounds.from_dict(data.get("bounds")),
+            ignore_loops=data.get("ignore_loops", True),
+            include_zero_length_edges=data.get("include_zero_length_edges", False),
+            unordered_pairs=data.get("unordered_pairs", True),
+        )
+
 
 @dataclass()
 class EdgeSet:
     """Named collection of edges that share the same pairwise predicate."""
 
     name: Union[str, int]
-    edges: Sequence[DirectedEdge]
+    edges: List[DirectedEdge]
 
     def __post_init__(self) -> None:
         """Ensure no duplicate edges are present."""
@@ -307,6 +333,11 @@ class EdgeSet:
     def nodes(self) -> set[Node]:
         """Return all nodes in this edge set."""
         return {node for edge in self.edges for node in edge}
+
+    @property
+    def len(self) -> int:
+        """return the length of edges"""
+        return len(self.edges)
 
 
 class GridEdgeSMT:
@@ -322,7 +353,7 @@ class GridEdgeSMT:
     def __init__(
         self,
         *,
-        edge_sets: Sequence[EdgeSet],
+        edge_sets: List[EdgeSet],
         predicate: Type[EdgePairPredicate],
         collapsible_groups: Optional[Sequence[Sequence[int]]] = None,
         config: Optional[ModelConfig] = None,
@@ -347,6 +378,7 @@ class GridEdgeSMT:
 
     @property
     def nodes(self) -> list[Node]:
+        """return all nodes in the edge sets"""
         return list(set().union(*(es.nodes for es in self.edge_sets)))
 
     def _quick_check(self) -> bool:
@@ -365,7 +397,8 @@ class GridEdgeSMT:
         logger.info(f"begin solve, config:\n{self.cfg}")
         self._quick_check()
 
-        logger.debug(f"Applying constraints for {len(self.nodes)} nodes")
+        logger.debug(f"Applying constraints for {self.nodes} nodes")
+        logger.debug(f"Edge sets: {self.edge_sets}")
         self.solver = z3.Solver()
         self.coords = {
             node: (z3.Int(f"x_{node}"), z3.Int(f"y_{node}")) for node in self.nodes
@@ -376,11 +409,56 @@ class GridEdgeSMT:
         self._install_edge_pair_constraints()
 
     def edge_sets_pop(self):
+        """pop edge set form the tail to reduce constraints"""
         assert self.edge_sets, "there should some edge sets in this problem"
         assert self.edge_sets[-1].edges, ValueError("a null list")
         self.edge_sets[-1].edges.pop()
         if len(self.edge_sets[-1].edges) == 0:
             self.edge_sets.pop()
+
+    def edge_sets_split(self) -> list[EdgeSet]:
+        """
+        Find the EdgeSet with the most edges and split it into two EdgeSets.
+        - Preserves the order of edges.
+        - If the count is odd, the second set gets the extra edge.
+        - Returns a NEW list; self.edge_sets is not mutated.
+        """
+        if not self.edge_sets:
+            return []
+
+        # 1) pick the largest by number of edges (first max if tie)
+        max_len = max(es.len for es in self.edge_sets)
+        idx_max = max(i for i, es in enumerate(self.edge_sets) if es.len == max_len)
+        target = self.edge_sets[idx_max]
+        n = target.len
+
+        if n < 2:
+            # cannot split meaningfully
+            raise ValueError(
+                f"EdgeSet '{target.name}' has fewer than 2 edges (n={n}); cannot split."
+            )
+
+        # 2) split edges (preserve order). For odd n, second set gets the extra edge.
+        mid = n // 2
+        left_edges = target.edges[:mid]
+        right_edges = target.edges[mid:]
+
+        # 3) create two new EdgeSets with derived names
+        left_name = f"{target.name}+"
+        right_name = f"{target.name}-"
+
+        left_set = EdgeSet(name=left_name, edges=deepcopy(left_edges))
+        right_set = EdgeSet(name=right_name, edges=deepcopy(right_edges))
+
+        # 4) build new edge_sets list (replace the target with the two new ones)
+        new_sets: List[EdgeSet] = deepcopy(self.edge_sets)
+        # remove the old one at idx_max and insert the two new
+        new_sets.pop(idx_max)
+        # keep stable ordering: insert right then left so left ends up before right
+        new_sets.insert(idx_max, right_set)
+        new_sets.insert(idx_max, left_set)
+
+        return new_sets
 
     @property
     def solution(self) -> Optional[GridSolution]:
@@ -610,6 +688,15 @@ class GridSolution:
         )
         self.cfg: ModelConfig = config or ModelConfig()
 
+        if not self.cfg.bounds:
+            xs = [pos[0] for pos in self.coords.values()]
+            ys = [pos[1] for pos in self.coords.values()]
+            x_min, x_max = min(xs), max(xs)
+            y_min, y_max = min(ys), max(ys)
+            self.cfg.bounds = Bounds(
+                xmax=x_max + 1, ymax=y_max + 1, xmin=x_min, ymin=y_min
+            )
+
         # Build node -> group id map (-1 if not in any group)
         gid: Dict[Node, int] = {}
         for i, group in enumerate(self.groups):
@@ -618,12 +705,15 @@ class GridSolution:
                     raise ValueError(
                         f"Node {node} appears in multiple collapsible groups."
                     )
+                logger.debug(f"{node} have id:{i}")
                 gid[node] = i
         for node in self.nodes:
-            if not gid.get(node):
+            if not gid.get(node) and gid.get(node) != 0:
                 gid[node] = -1
 
         self._gid = gid
+
+        logger.debug(f"Group mapping: {self._gid}")
 
     def to_json(self, path: Union[str, Path]) -> None:
         """Export this solution to a JSON file."""
@@ -642,26 +732,28 @@ class GridSolution:
             "config": asdict(self.cfg) if self.cfg else None,
         }
 
-        Path(path).write_text(json.dumps(data, indent=2))
+        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     @classmethod
     def from_json(cls, path: str | Path) -> "GridSolution":
         """Load a solution from a JSON file."""
-        raw = json.loads(Path(path).read_text())
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
 
         coords = {node: tuple(pos) for node, pos in raw["coords"].items()}
 
         edge_sets = [
             EdgeSet(
                 name=es["name"],
-                edges=[(u, v) for u, v in es["edges"]],
+                edges=list(es.get("edges")),
             )
             for es in raw["edge_sets"]
         ]
 
-        groups = [[node for node in group] for group in raw["collapsible_groups"]]
+        groups = [list(group) for group in raw["collapsible_groups"]]
 
-        config = ModelConfig.from_dict(raw["config"]) if raw["config"] else None
+        config = (
+            ModelConfig.from_dict(raw["config"]) if raw["config"] else ModelConfig()
+        )
 
         return cls(coords, edge_sets, collapsible_groups=groups, config=config)
 
@@ -772,7 +864,9 @@ class GridSolution:
                 if not predicate(e1, e2).check():
                     logger.error(f"{e1} and {e2} wrong")
                     return False
-        logger.info("all constraints have been verified")
+        logger.info(
+            f"all constraints have been verified under {len(self.edge_sets)} layers"
+        )
         return True
 
     def __str__(self) -> str:
@@ -781,21 +875,34 @@ class GridSolution:
             lines.append(f"  node {node}: ({x}, {y})")
         return "\n".join(lines)
 
-    def visualize(self, path: Union[str, Path]) -> None:
+    def visualize(self) -> None:
         """Visualize node coordinates and optionally edges."""
-        fig, ax = plt.subplots()
+        _, ax = plt.subplots()
 
-        # plot nodes
-        xs = [pos[0] for pos in self.coords.values()]
-        ys = [pos[1] for pos in self.coords.values()]
-        ax.scatter(xs, ys, s=100, zorder=2)
+        margin = 0.5
+        # Compute bounds with margin
+        ax.set_xlim(self.cfg.bounds.xmin - margin, self.cfg.bounds.xmax + margin)
+        ax.set_ylim(self.cfg.bounds.ymin - margin, self.cfg.bounds.ymax + margin)
 
-        draw_points: list = []
-        # annotate node labels
+        # colors
+        special_fill = "#76a9c0"  # light blue
+        special_edge = "#02537B"  # navy
+        normal_fill = "#fb8500"  # strong orange
+        normal_edge = "#AB3434"  # dark red-brown
+
+        draw_group = set()
+        # Draw nodes
         for node, (x, y) in self.coords.items():
-            if (x, y) not in draw_points:
-                ax.text(x, y + 0.2, str(node), ha="center", fontsize=9)
-                draw_points.append((x, y))
-        ax.set_aspect("equal", adjustable="box")
+            if self._gid[node] != -1:
+                ax.scatter(
+                    x, y, c=special_fill, s=100, zorder=2, edgecolor=special_edge
+                )
+                draw_group.add(self._gid[node])
+            else:
+                ax.scatter(x, y, c=normal_fill, s=100, zorder=2, edgecolors=normal_edge)
+                ax.text(x + 0.1, y + 0.1, str(node), ha="left", va="bottom", fontsize=9)
+
+        # ax.set_aspect("equal", adjustable="box")
         ax.set_title("GridSolution Visualization")
-        plt.savefig(path)
+
+        return plt
