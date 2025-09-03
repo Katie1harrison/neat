@@ -38,12 +38,14 @@ if __name__ == "__main__":
     smt_schedule = schedules.compile_smt()
 
     naive_schedule_flat = [
-        item for sublist in naive_schedule.schedule for item in sublist
+        item for sublist in naive_schedule.full_schedule for item in sublist
     ]
     color_schedule_flat = [
-        item for sublist in color_schedule.schedule for item in sublist
+        item for sublist in color_schedule.full_schedule for item in sublist
     ]
-    smt_schedule_flat = [item for sublist in smt_schedule.schedule for item in sublist]
+    smt_schedule_flat = [
+        item for sublist in smt_schedule.full_schedule for item in sublist
+    ]
 
     # compare whether the same
     if (

@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List
 
 import numpy as np
 from loguru import logger
 from qldpc.codes import CSSCode
 
-from . import scheduler
-
-# Basic type aliases for readability
-CNOT = Tuple[int, int]
-Schedule = List[List[CNOT]]
+from .scheduler import (
+    Schedule,
+    bipartite_edge_coloring_heuristic,
+    convert_edge_coloring_schedule,
+    convert_smt_schedule,
+    find_minimal_t_max,
+    max_row_column_weight,
+    naive_schedule,
+    parity_check_to_bipartite,
+)
 
 
 @dataclass
@@ -28,8 +33,9 @@ class CodeLayout:
 class ScheduleInfo:
     """Container for a compiled stabilizer schedule."""
 
-    schedule: Schedule
-    pair: Tuple[Schedule, Schedule]
+    full_schedule: Schedule
+    x_schedule: Schedule
+    z_schedule: Schedule
     depth: int
 
 
@@ -81,8 +87,8 @@ class Auto_compiler:
     # Internal helpers
     def _analyze_code(self) -> None:
         """Pre-compute useful code parameters."""
-        row_x, col_x = scheduler.max_row_column_weight(self.hx_matrix)
-        row_z, col_z = scheduler.max_row_column_weight(self.hz_matrix)
+        row_x, col_x = max_row_column_weight(self.hx_matrix)
+        row_z, col_z = max_row_column_weight(self.hz_matrix)
         self.tanner_graph_degree = max(row_x, col_x, row_z, col_z)
 
         logical_ops_both = self.code.get_logical_ops()
@@ -105,7 +111,7 @@ class Auto_compiler:
     # Scheduling strategies
     def compile_naive(self) -> ScheduleInfo:
         """Compile stabilizer circuits using the naive strategy."""
-        depth, schedule_x, schedule_z = scheduler.naive_schedule(
+        depth, schedule_x, schedule_z = naive_schedule(
             self.hx_matrix,
             self.hz_matrix,
             x_ancillas=self.layout.x_ancilla,
@@ -114,41 +120,43 @@ class Auto_compiler:
         )
         schedule = schedule_x + schedule_z
         return ScheduleInfo(
-            schedule=schedule, pair=(schedule_x, schedule_z), depth=depth
+            full_schedule=schedule,
+            x_schedule=schedule_x,
+            schedule_z=schedule_z,
+            depth=depth,
         )
 
     def compile_color(self) -> ScheduleInfo:
         """Compile circuits using the bipartite edge coloring heuristic."""
-        graph_x = scheduler.parity_check_to_bipartite(
+        graph_x = parity_check_to_bipartite(
             self.hx_matrix,
             ancilla_qubits=self.layout.x_ancilla,
             data_qubits=self.layout.data,
         )
-        coloring_x = scheduler.bipartite_edge_coloring_heuristic(graph_x)
-        schedule_x = scheduler.convert_edge_coloring_schedule(
-            coloring_x, stabilizer_type="X"
-        )
+        coloring_x = bipartite_edge_coloring_heuristic(graph_x)
+        schedule_x = convert_edge_coloring_schedule(coloring_x, stabilizer_type="X")
 
-        graph_z = scheduler.parity_check_to_bipartite(
+        graph_z = parity_check_to_bipartite(
             self.hz_matrix,
             ancilla_qubits=self.layout.z_ancilla,
             data_qubits=self.layout.data,
         )
-        coloring_z = scheduler.bipartite_edge_coloring_heuristic(graph_z)
-        schedule_z = scheduler.convert_edge_coloring_schedule(
-            coloring_z, stabilizer_type="Z"
-        )
+        coloring_z = bipartite_edge_coloring_heuristic(graph_z)
+        schedule_z = convert_edge_coloring_schedule(coloring_z, stabilizer_type="Z")
 
         schedule = schedule_x + schedule_z
         depth = len(schedule)
         return ScheduleInfo(
-            schedule=schedule, pair=(schedule_x, schedule_z), depth=depth
+            full_schedule=schedule,
+            x_schedule=schedule_x,
+            z_schedule=schedule_z,
+            depth=depth,
         )
 
     def compile_smt(self) -> ScheduleInfo:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
-        result = scheduler.find_minimal_t_max(
+        result = find_minimal_t_max(
             self.hx_matrix,
             self.hz_matrix,
             initial_t_max=self.tanner_graph_degree,
@@ -156,9 +164,9 @@ class Auto_compiler:
             cp_sat=self.cp_sat,
         )
         if not result:
-            return ScheduleInfo(schedule=[], pair=([], []), depth=0)
+            return ScheduleInfo(full_schedule=[], x_schedule=[], z_schedule=[], depth=0)
 
-        depth, schedule_x, schedule_z = scheduler.convert_smt_schedule(
+        depth, schedule_x, schedule_z = convert_smt_schedule(
             time_x=result.time_x,
             time_z=result.time_z,
             ancilla_qubits_x=self.layout.x_ancilla,
@@ -166,8 +174,11 @@ class Auto_compiler:
             data_qubits=self.layout.data,
         )
         schedule = [sx + sz for sx, sz in zip(schedule_x, schedule_z)]
-        return ScheduleInfo(
-            schedule=schedule, pair=(schedule_x, schedule_z), depth=depth
+        ScheduleInfo(
+            full_schedule=schedule,
+            x_schedule=schedule_x,
+            z_schedule=schedule_z,
+            depth=depth,
         )
 
     def compile_all(self) -> CompilationResult:
