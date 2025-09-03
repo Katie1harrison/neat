@@ -1,3 +1,8 @@
+"""Scheduling utilities for stabilizer measurement circuits.
+
+Origin Author: Kai Zhang
+"""
+
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import List, Optional
