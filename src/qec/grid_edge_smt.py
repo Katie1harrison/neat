@@ -16,10 +16,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
-import matplotlib.cm as cm
 import matplotlib.pyplot as plt
 import z3
 from loguru import logger
+from matplotlib import cm
 from matplotlib.patches import FancyArrowPatch
 
 Node = int
@@ -719,10 +719,10 @@ class GridSolution:
         self.cfg: ModelConfig = config or ModelConfig()
 
         if not self.cfg.bounds:
-            xs = [pos[0] for pos in self.coords.values()]
-            ys = [pos[1] for pos in self.coords.values()]
-            xy_min = min(min(xs), min(ys))
-            xy_max = max(max(xs), max(ys))
+            labels = [pos[0] for pos in self.coords.values()]
+            labels.extend([pos[1] for pos in self.coords.values()])
+            xy_min = min(labels)
+            xy_max = max(labels)
             self.cfg.bounds = Bounds(
                 xmax=xy_max + 1, ymax=xy_max + 1, xmin=xy_min, ymin=xy_min
             )
@@ -752,7 +752,7 @@ class GridSolution:
             "edge_sets": [
                 {
                     "name": str(es.name),
-                    "edges": [(u, v) for (u, v) in es.edges],
+                    "edges": list[es],
                 }
                 for es in self.edge_sets
             ],
@@ -944,12 +944,12 @@ class GridSolution:
             plt.savefig(path)
         return ax, plt
 
-    def visualize_move(self, folderPath: Path) -> None:
+    def visualize_move(self, folder_path: Path) -> None:
         """
         Visualize movements for each edge set and save as separate figures.
         """
         # make sure output folder exists
-        folderPath.mkdir(parents=True, exist_ok=True)
+        folder_path.mkdir(parents=True, exist_ok=True)
 
         for i, edge_set in enumerate(self.edge_sets):
             ax, plt = self.visualize_static(show_nodes=edge_set.nodes)
@@ -972,6 +972,6 @@ class GridSolution:
 
             ax.set_title(f"GridSolution Visualization of {edge_set.name}")
             # save figure
-            save_path = folderPath / f"move_{i}.png"
+            save_path = folder_path / f"move_{i}.png"
             plt.savefig(save_path, dpi=150, bbox_inches="tight")
             plt.close()
