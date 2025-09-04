@@ -1,6 +1,15 @@
+"""High level automation for compiling stabilizer measurement schedules.
+
+This module exposes the :class:`AutoCompiler` utility which orchestrates
+various scheduling strategies for LDPC codes.  The goal is to offer a single
+entry point that analyses a code and then produces several candidate schedules
+that can be compared or verified.
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import List
 
 import numpy as np
@@ -30,6 +39,7 @@ class CompilationResult:
     smt: ScheduleInfo
 
     def check(self) -> bool:
+        """check if those three methods equally finished gates"""
         naive_schedule_flat = self.naive.full_schedule.flat()
         color_schedule_flat = self.color.full_schedule.flat()
         smt_schedule_flat = self.smt.full_schedule.flat()
@@ -50,43 +60,89 @@ class AutoCompiler:
     """
 
     def __init__(self, code: CSSCode, cp_sat: bool = False) -> None:
-        self.code = code
+        self._code = code
         self.cp_sat = cp_sat
 
         self._analyze_code()
 
+    # -- Code property with invalidation -------------------------------------
     @property
-    def hx_matrix(self):
-        return np.array(self.code.matrix_x, dtype=int)
+    def code(self) -> "CSSCode":
+        """return the CSSCode in this compiler"""
+        return self._code
 
-    @property
-    def hz_matrix(self):
-        return np.array(self.code.matrix_z, dtype=int)
+    @code.setter
+    def _code(self, value: "CSSCode") -> None:
+        if isinstance(value, CSSCode):
+            self._code = value
+            self._invalidate_cache()
+        else:
+            raise ValueError("value is not CSScode")
 
-    @property
+    def _invalidate_cache(self) -> None:
+        # Pop any cached properties that depend on `code`
+        cached_properties = {
+            "hx_matrix",
+            "hz_matrix",
+            "ancillas",
+            "x_ancillas",
+            "z_ancillas",
+            "data_qubits",
+            "qubits",
+            "layout",
+            "tanner_graph_degree",
+        }
+        for name in cached_properties:
+            self.__dict__.pop(name, None)
+
+    @cached_property
+    def hx_matrix(self) -> np.ndarray:
+        """Return the X-parity check matrix as a NumPy array."""
+
+        return np.array(self._code.matrix_x, dtype=int)
+
+    @cached_property
+    def hz_matrix(self) -> np.ndarray:
+        """Return the Z-parity check matrix as a NumPy array."""
+
+        return np.array(self._code.matrix_z, dtype=int)
+
+    @cached_property
     def ancillas(self) -> list[Qubit]:
-        return list(range(self.code.num_checks))
+        """List of all ancilla qubit indices."""
 
-    @property
+        return list(range(self._code.num_checks))
+
+    @cached_property
     def x_ancillas(self) -> list[Qubit]:
-        return list(range(self.code.num_checks_x))
+        """Ancilla indices associated with X stabilizers."""
 
-    @property
+        return list(range(self._code.num_checks_x))
+
+    @cached_property
     def z_ancillas(self) -> list[Qubit]:
-        return list(range(self.code.num_checks_x, self.code.num_checks))
+        """Ancilla indices associated with Z stabilizers."""
 
-    @property
+        return list(range(self._code.num_checks_x, self._code.num_checks))
+
+    @cached_property
     def data_qubits(self) -> List[Qubit]:
+        """Indices of data qubits measured by the stabilizers."""
+
         return list(
-            range(self.code.num_checks, self.code.num_checks + self.code.num_qubits)
+            range(self._code.num_checks, self._code.num_checks + self._code.num_qubits)
         )
 
-    @property
+    @cached_property
     def qubits(self) -> List[Qubit]:
-        return list(range(self.code.num_checks + self.code.num_qubits))
+        """All qubit indices including ancillas and data qubits."""
 
-    @property
-    def layout(self):
+        return list(range(self._code.num_checks + self._code.num_qubits))
+
+    @cached_property
+    def layout(self) -> CodeLayout:
+        """Convenience wrapper exposing the code layout."""
+
         return CodeLayout(
             x_ancillas=self.x_ancillas,
             z_ancillas=self.z_ancillas,
@@ -98,21 +154,24 @@ class AutoCompiler:
     def _analyze_code(self) -> None:
         """Pre-compute useful code parameters."""
 
-        logical_ops_both = self.code.get_logical_ops()
+        logical_ops_both = self._code.get_logical_ops()
         logical_x = logical_ops_both[0]  # Logical X operator
         logical_z = logical_ops_both[1]  # Logical Z operator
         logical_x = np.array(logical_x, dtype=int)
         logical_z = np.array(logical_z, dtype=int)
 
         if logical_x.size == 0 or logical_z.size == 0:
-            raise ValueError(
-                f"a error code, while x size:{logical_x.size}, and z size:{logical_z}"
+            msg = (
+                "Code lacks logical X or Z operators: "
+                f"x size={logical_x.size}, z size={logical_z.size}"
             )
+            logger.error(msg)
+            raise ValueError(msg)
 
         min_x = min(np.sum(op) for op in logical_x if np.any(op))
         min_z = min(np.sum(op) for op in logical_z if np.any(op))
         code_distance = min(min_x, min_z)
-        logger.info(f"code distance:{code_distance}")
+        logger.info(f"Computed code distance: {code_distance}")
 
     # ------------------------------------------------------------------
     # Scheduling strategies
@@ -157,8 +216,10 @@ class AutoCompiler:
             z_schedule=schedule_z,
         )
 
-    @property
+    @cached_property
     def tanner_graph_degree(self) -> int:
+        """Maximum degree of the Tanner graph for both X and Z checks."""
+
         row_x, col_x = max_row_column_weight(self.hx_matrix)
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)

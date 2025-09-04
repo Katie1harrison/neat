@@ -30,14 +30,21 @@ class CNOTGate:
 
     @property
     def qubits(self) -> Set[Qubit]:
+        """Return all qubits used in the gate."""
+
         return {self.control, self.target}
 
     def to_qc(self, qc: QuantumCircuit) -> None:
+        """Add this gate to a :class:`qiskit.QuantumCircuit`."""
         qc.cx(control_qubit=self.control, target_qubit=self.target)
 
 
 class GateLayer:
+    """Container representing a single layer of CNOT gates."""
+
     def __init__(self, gates: List[CNOTGate] | None = None):
+        """Create a layer optionally populated with ``gates``."""
+
         self._gates: List[CNOTGate] = list(gates) if gates is not None else []
 
     def __getitem__(self, index: int) -> CNOTGate:
@@ -53,9 +60,13 @@ class GateLayer:
         return iter(self._gates)
 
     def append(self, gates_: CNOTGate) -> None:
+        """Append a single gate to the layer."""
+
         self._gates.append(gates_)
 
     def extend(self, gates_: Iterable[CNOTGate]) -> None:
+        """Extend the layer with an iterable of gates."""
+
         self._gates.extend(gates_)
 
     def __add__(self, other: "GateLayer") -> "GateLayer":
@@ -81,17 +92,30 @@ class GateLayer:
 
     @property
     def qubits(self) -> Set[Qubit]:
+        """Return all qubits used in the layer."""
+
         return set().union(*[gate.qubits for gate in self._gates])
 
     def to_qc(self, qc: QuantumCircuit):
+        """Append this layer to a :class:`qiskit.QuantumCircuit`."""
+
         for gate in self._gates:
             gate.to_qc(qc)
         qc.barrier()
 
 
 class Schedule:
+    """Ordered collection of :class:`GateLayer` objects."""
+
     def __init__(self, layers: List[GateLayer] | None = None):
+        """Create a schedule optionally initialized with ``layers``."""
+
         self._layers: List[GateLayer] = list(layers) if layers is not None else []
+
+    @property
+    def layers(self) -> List[GateLayer]:
+        """return layers in this scheduler"""
+        return self._layers
 
     def __getitem__(self, index: int) -> GateLayer:
         return self._layers[index]
@@ -106,9 +130,13 @@ class Schedule:
         return iter(self._layers)
 
     def append(self, layer_: GateLayer) -> None:
+        """Append a layer to the schedule."""
+
         self._layers.append(layer_)
 
     def extend(self, layers_: Iterable[GateLayer]) -> None:
+        """Extend the schedule with an iterable of layers."""
+
         self._layers.extend(layers_)
 
     def __add__(self, other: "Schedule") -> "Schedule":
@@ -131,20 +159,25 @@ class Schedule:
 
     def combine(self, other: "Schedule") -> "Schedule":
         """Element-wise combine with another schedule."""
-        return Schedule([sx + sz for sx, sz in zip(self._layers, other._layers)])
+        return Schedule([sx + sz for sx, sz in zip(self._layers, other.layers)])
 
     def __repr__(self) -> str:
         return f"Schedule({self._layers})"
 
     def flat(self) -> GateLayer:
-        # Efficiently flattens all gates from all layers in one pass
+        """Flatten all layers into a single :class:`GateLayer`."""
+
         return GateLayer(chain.from_iterable(self._layers))
 
     @property
     def qubits(self) -> Set[Qubit]:
+        """Return all qubits used in the schedule."""
+
         return set().union(*[layer.qubits for layer in self._layers])
 
     def to_qc(self) -> QuantumCircuit:
+        """Convert this schedule to a :class:`qiskit.QuantumCircuit`."""
+
         qubits = self.qubits
         qc = QuantumCircuit(max(qubits) + 1)
         for layer in self._layers:
@@ -161,17 +194,22 @@ class CodeLayout:
     data_qubits: List[Qubit]
 
     def __post_init__(self):
+        """Normalise qubit lists and validate uniqueness."""
+
         self._normalize()
         # check qubits duplicate
 
     def _check_duplicate(self):
+        """Ensure that no qubits are duplicated across roles."""
+
         assert len(self.x_ancillas) == len(set(self.x_ancillas))
         assert len(self.z_ancillas) == len(set(self.z_ancillas))
         assert len(self.data_qubits) == len(set(self.data_qubits))
         assert len(self.qubits) == len(set(self.qubits))
 
     def _normalize(self):
-        # normalize to List if not already
+        """Normalise fields to ensure they are stored as lists."""
+
         for field_name in ["x_ancillas", "z_ancillas", "data_qubits"]:
             value = getattr(self, field_name)
             if not isinstance(value, list):
@@ -179,10 +217,12 @@ class CodeLayout:
 
     @property
     def ancillas(self) -> List[Qubit]:
+        """Return all ancilla qubits used in the code."""
         return self.x_ancillas + self.z_ancillas
 
     @property
     def qubits(self) -> List[Qubit]:
+        """Return all qubits used in the code."""
         return self.ancillas + self.data_qubits
 
 
@@ -195,6 +235,8 @@ class ScheduleInfo:
     z_schedule: Schedule
 
     def __post_init__(self):
+        """Normalise sub-schedules and validate their consistency."""
+
         self._normalize()
         # check the x_schedule + z_schedule == full_schedule
         assert (
@@ -202,7 +244,8 @@ class ScheduleInfo:
         ) == self.full_schedule.flat()
 
     def _normalize(self):
-        # normalize to Schedule if not already
+        """Ensure all schedule fields are instances of :class:`Schedule`."""
+
         for field_name in ["full_schedule", "x_schedule", "z_schedule"]:
             value = getattr(self, field_name)
             if not isinstance(value, Schedule):
@@ -210,6 +253,8 @@ class ScheduleInfo:
 
     @property
     def depth(self) -> int:
+        """Return the circuit depth of the full schedule."""
+
         return len(self.full_schedule)
 
 
@@ -474,7 +519,7 @@ def _solve_visitation(
     matrix_x, matrix_z, depth_max, max_seconds: int
 ) -> Optional[VisitationResult]:
     """Internal helper to solve visitation constraints."""
-    logger.info(f"try solve visit problem with timeout = {max_seconds}s")
+    logger.info(f"Solving visitation problem with timeout {max_seconds}s")
     num_data = len(matrix_x[0])
     assert len(matrix_z[0]) == num_data
 

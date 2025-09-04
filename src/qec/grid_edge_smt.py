@@ -44,7 +44,9 @@ class DirectedLine:
     y_end: Num
     is_int: bool = field(init=False)
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        """Validate that all coordinates share the same numeric type."""
+
         # Collect all fields
         values = [self.x_start, self.x_end, self.y_start, self.y_end]
         # Determine type categories
@@ -412,8 +414,8 @@ class GridEdgeSMT:
         self.cfg = config or ModelConfig()
 
         logger.debug(
-            f"Initializing GridEdgeSMT with {len(self.edge_sets)} edge sets"
-            f"and {len(self.nodes)} nodes",
+            f"Initializing GridEdgeSMT with {len(self.edge_sets)} edge sets "
+            f"and {len(self.nodes)} nodes"
         )
         if self.groups:
             logger.debug(f"Collapsible groups: {self.groups}")
@@ -429,6 +431,8 @@ class GridEdgeSMT:
         return list(set().union(*(es.nodes for es in self.edge_sets)))
 
     def _quick_check(self) -> bool:
+        """Perform lightweight sanity checks before invoking the solver."""
+
         nodes_num = len(self.nodes)
         if self.cfg.bounds:
             collapsible_list: list[Node] = []
@@ -438,6 +442,9 @@ class GridEdgeSMT:
             # the node num in the grid should bigger
             # than the nodes number in this sat problem
             if self.cfg.bounds.size() <= nodes_num - len(set(collapsible_list)):
+                logger.debug(
+                    f"Bounds {self.cfg.bounds} too small for {nodes_num} nodes"
+                )
                 return False
 
         if self.predicate == NoStrictCrossing:
@@ -446,6 +453,10 @@ class GridEdgeSMT:
                     # in some predicate function, the reverse edge is disallowed,
                     # e.g. NoStrictCrossing
                     if (m, n) in es.edges:
+                        logger.debug(
+                            f"Edge ({n}, {m}) has illegal reverse "
+                            f"({m}, {n}) in set {es.name}"
+                        )
                         return False
 
         return True
@@ -466,11 +477,19 @@ class GridEdgeSMT:
         self._install_edge_pair_constraints()
 
     def edge_sets_pop(self):
-        """pop edge set form the tail to reduce constraints"""
+        """Remove the last edge from the final edge set, dropping empty sets."""
+
         assert self.edge_sets, "there should some edge sets in this problem"
         assert self.edge_sets[-1].edges, ValueError("a null list")
-        self.edge_sets[-1].edges.pop()
+        removed = self.edge_sets[-1].edges.pop()
+        logger.debug(
+            f"Removed edge {removed} from edge set '{self.edge_sets[-1].name}'"
+        )
         if len(self.edge_sets[-1].edges) == 0:
+            logger.debug(
+                f"Edge set '{self.edge_sets[-1].name}'"
+                f"empty after removal; deleting set"
+            )
             self.edge_sets.pop()
 
     def edge_sets_split(self) -> list[EdgeSet]:
@@ -624,6 +643,8 @@ class GridEdgeSMT:
         return frozen
 
     def _install_bounds(self) -> None:
+        """Add bounding box constraints for each node coordinate."""
+
         if not self.cfg.bounds:
             logger.critical("this model is unbound")
             return
@@ -639,6 +660,8 @@ class GridEdgeSMT:
             )
 
     def _install_distinctness(self) -> None:
+        """Ensure nodes from different groups occupy distinct coordinates."""
+
         logger.debug(
             f"Installing distinctness constraints across {len(self.nodes)} nodes"
         )
@@ -668,10 +691,7 @@ class GridEdgeSMT:
     def _iter_edge_pairs(
         self, edges: Sequence[DirectedEdge]
     ) -> Iterator[Tuple[DirectedEdge, DirectedEdge]]:
-        """
-        Return directed edge pairs according to unordered/ordered setting.
-        Loops (u,u) are optionally filtered at source.
-        """
+        """Yield pairs of edges respecting configuration options."""
         work: List[DirectedEdge] = []
         if self.cfg.ignore_loops:
             for u, v in edges:
@@ -692,12 +712,16 @@ class GridEdgeSMT:
                         yield work[i], work[j]
 
     def _is_zero_length(self, u: Node, v: Node) -> z3.BoolRef:
+        """Return a constraint enforcing zero-length for edge ``(u, v)``."""
+
         return z3.And(
             self.coords[u][0] == self.coords[v][0],
             self.coords[u][1] == self.coords[v][1],
         )
 
     def _install_edge_pair_constraints(self) -> None:
+        """Apply pairwise predicates to all edges within each set."""
+
         logger.debug("Installing edge pair constraints")
         for es in self.edge_sets:
             logger.debug(f"Processing edge set {es.name} with {len(es.edges)} edges")
