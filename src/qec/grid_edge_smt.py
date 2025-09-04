@@ -13,6 +13,7 @@ import json
 from abc import ABC, abstractmethod
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
+from functools import cached_property
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
@@ -56,14 +57,14 @@ class DirectedLine:
             )
         object.__setattr__(self, "is_int", is_ints)
 
-    @property
+    @cached_property
     def dx(self) -> Num:
         """
         x distance
         """
         return self.x_end - self.x_start
 
-    @property
+    @cached_property
     def dy(self) -> Num:
         """
         y distance
@@ -338,7 +339,38 @@ class EdgeSet:
 
     def __post_init__(self) -> None:
         """Ensure no duplicate edges are present."""
+        self._normalize()
+
         assert len(self.edges) == len(set(self.edges))
+
+    def _normalize(self):
+        """Normalize to tuples of Node and drop exact duplicates (order-preserving)."""
+        # Ensure we have a concrete list
+        if not isinstance(self.edges, list):
+            self.edges = list(self.edges)
+
+        normalized: list[DirectedEdge] = []
+        seen: set[DirectedEdge] = set()
+
+        for e in self.edges:
+            # Accept either a pair-like (u, v) or an object supporting e[0], e[1]
+            try:
+                u_raw, v_raw = e  # unpack pair
+            except Exception as exc:
+                raise TypeError(
+                    f"Each edge must be a 2-tuple/list like (u, v); got {e!r}"
+                ) from exc
+
+            # Wrap into Node if needed
+            u = u_raw if isinstance(u_raw, Node) else Node(u_raw)
+            v = v_raw if isinstance(v_raw, Node) else Node(v_raw)
+
+            tup = (u, v)  # make hashable
+            if tup not in seen:
+                seen.add(tup)
+                normalized.append(tup)
+
+        self.edges = normalized
 
     def copy(self):
         """deep copy to avoid shared state"""

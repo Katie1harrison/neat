@@ -174,8 +174,8 @@ class CodeLayout:
         # normalize to List if not already
         for field_name in ["x_ancillas", "z_ancillas", "data_qubits"]:
             value = getattr(self, field_name)
-            if not isinstance(value, List):
-                setattr(self, field_name, List(value))
+            if not isinstance(value, list):
+                setattr(self, field_name, list(value))
 
     @property
     def ancillas(self) -> List[Qubit]:
