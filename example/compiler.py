@@ -32,27 +32,12 @@ if __name__ == "__main__":
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
-    schedules = Auto_compiler(qecc, cp_sat=True)
-    naive_schedule = schedules.compile_naive()
-    color_schedule = schedules.compile_color()
-    smt_schedule = schedules.compile_smt()
+    compiler = Auto_compiler(qecc, cp_sat=True)
 
-    naive_schedule_flat = [
-        item for sublist in naive_schedule.full_schedule for item in sublist
-    ]
-    color_schedule_flat = [
-        item for sublist in color_schedule.full_schedule for item in sublist
-    ]
-    smt_schedule_flat = [
-        item for sublist in smt_schedule.full_schedule for item in sublist
-    ]
+    result = compiler.compile_all()
 
     # compare whether the same
-    if (
-        sorted(naive_schedule_flat)
-        == sorted(color_schedule_flat)
-        == sorted(smt_schedule_flat)
-    ):
+    if result.check():
         print("All schedules contain the same elements (ignoring order).")
     else:
         print("Schedules are different.")

@@ -9,6 +9,7 @@ dependencies = [
     "networkx>=3.4.2",
     "numpy>=2.2.6",
     "ortools>=9.14.6206",
+    "qiskit>=2.1.2",
     "qldpc>=0.2.0",
     "sympy>=1.14.0",
     "z3-solver>=4.15.3.0",
