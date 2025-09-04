@@ -1,11 +1,11 @@
 # Automated Syndrome Measurement Circuit Compiler
 
-import numpy as np
+from datetime import datetime
+
 from loguru import logger
 from qldpc import codes
-from sympy import symbols
 
-import qec.scheduler as scheduler
+from qec.auto_compiler import AutoCompiler
 from qec.grid_edge_smt import (
     EdgeSet,
     GridEdgeSMT,
@@ -13,90 +13,34 @@ from qec.grid_edge_smt import (
     NoStrictCrossing,
 )
 
-
-def Auto_SM_Compiler(code, cp_sat=False):
-    ancilla_qubits = list(range(code.num_checks_x + code.num_checks_z))
-    x_ancilla_qubits = ancilla_qubits[: code.num_checks_x]
-    z_ancilla_qubits = ancilla_qubits[code.num_checks_x :]
-    data_qubits = list(range(code.num_checks, code.num_checks + code.num_qubits))
-
-    hx_matrix = code.matrix_x
-    hz_matrix = code.matrix_z
-
-    hx_matrix = np.array(hx_matrix, dtype=int)
-    hz_matrix = np.array(hz_matrix, dtype=int)
-
-    max_row_weight_x, max_col_weight_x = scheduler.max_row_column_weight(hx_matrix)
-    max_row_weight_z, max_col_weight_z = scheduler.max_row_column_weight(hz_matrix)
-    tanner_graph_degree = max(
-        [
-            max_row_weight_x,
-            max_col_weight_x,
-            max_row_weight_z,
-            max_col_weight_z,
-        ]
-    )
-
-    max_attempts = 2 * tanner_graph_degree
-
-    result = scheduler.find_minimal_t_max(
-        hx_matrix,
-        hz_matrix,
-        start_t_max=tanner_graph_degree,
-        max_attempts=max_attempts,
-        cp_sat=cp_sat,
-    )
-    if result:
-        print(f"Min T_max: {result['max_time']}")
-        print("T_X:", result["T_X"])
-        print("T_Z:", result["T_Z"])
-        start_times_x = result["T_X"]
-        start_times_z = result["T_Z"]
-    else:
-        print("No solution found within the attempt limit.")
-
-    combined_depth, schedule_x, schedule_z = scheduler.convert_smt_schedule(
-        time_x=start_times_x,
-        time_z=start_times_z,
-        ancilla_qubits_x=x_ancilla_qubits,
-        ancilla_qubits_z=z_ancilla_qubits,
-        data_qubits=data_qubits,
-    )
-
-    smt_schedule = [[] for _ in range(combined_depth)]
-
-    for i in range(combined_depth):
-        if i < len(schedule_x):
-            smt_schedule[i] += schedule_x[i]
-        if i < len(schedule_z):
-            smt_schedule[i] += schedule_z[i]
-    smt_schedule_pair = (schedule_x, schedule_z)
-    return {
-        "smt": smt_schedule,
-        "smt-xz": smt_schedule_pair,
-    }
+# from sympy import symbols
 
 
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(11, 11)
-    x, y = symbols("x y")
-    poly_a = x + 1 + y**2
-    poly_b = y + 1 + x**2
-    l, m = 3, 3
-    qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
+    qecc = codes.SurfaceCode(4, 4)
+    # x, y = symbols("x y")
+    # poly_a = x + 1 + y**2
+    # poly_b = y + 1 + x**2
+    # l, m = 3, 3
+    # qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
     logger.remove()
-    logger.add(sink="test.log", level="DEBUG")
+    logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
-    schedules = Auto_SM_Compiler(qecc, cp_sat=True)
-    print("smt schedule:", schedules["smt"])
-    smt_schedule = schedules["smt"]
-    smt_schedule = [[sorted(pair) for pair in pairs] for pairs in smt_schedule]
-    print("smt schedule (sorted):", smt_schedule)
+    compiler = AutoCompiler(qecc, cp_sat=True)
+    scheduleInfo = compiler.compile_naive()
+    logger.info(f"schedule:\n{scheduleInfo}")
+    schedule = [
+        [(gate.control, gate.target) for gate in layer]
+        for layer in scheduleInfo.full_schedule
+    ]
+
+    schedule = [[sorted(pair) for pair in layer] for layer in schedule]
+    print("smt schedule (sorted):", schedule)
     ancilla_qubits = list(range(qecc.num_checks))
     n = qecc.num_checks
 
     related_elements = {i: [] for i in ancilla_qubits}
-    for pairs in smt_schedule:
+    for pairs in schedule:
         Ancilla_qubits_loc = {i: None for i in ancilla_qubits}
         for pair in pairs:
             if pair[0] in related_elements:
@@ -120,7 +64,7 @@ if __name__ == "__main__":
     print(related_elements)
     print(f"Collapsed elements: {collapsed}")
 
-    edge_sets = {i: [] for i in range(len(smt_schedule) - 1)}
+    edge_sets = {i: [] for i in range(len(schedule) - 1)}
     for _, qubits in related_elements.items():
         for i in range(len(qubits) - 1):
             edge_sets[i].append((qubits[i], qubits[i + 1]))

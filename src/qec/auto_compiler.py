@@ -1,0 +1,187 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import List
+
+import numpy as np
+from loguru import logger
+from qldpc.codes import CSSCode
+
+from .scheduler import (
+    CodeLayout,
+    Qubit,
+    ScheduleInfo,
+    bipartite_edge_coloring_heuristic,
+    convert_edge_coloring_schedule,
+    convert_smt_schedule,
+    find_minimal_t_max,
+    max_row_column_weight,
+    naive_schedule,
+    parity_check_to_bipartite,
+)
+
+
+@dataclass(frozen=True)
+class CompilationResult:
+    """Bundle of all scheduling strategies."""
+
+    naive: ScheduleInfo
+    color: ScheduleInfo
+    smt: ScheduleInfo
+
+    def check(self) -> bool:
+        naive_schedule_flat = self.naive.full_schedule.flat()
+        color_schedule_flat = self.color.full_schedule.flat()
+        smt_schedule_flat = self.smt.full_schedule.flat()
+        return naive_schedule_flat == color_schedule_flat == smt_schedule_flat
+
+
+class AutoCompiler:
+    """Utility to generate stabilizer measurement schedules.
+
+    Parameters
+    ----------
+    code: Any
+        Object providing LDPC code information.  It must expose attributes
+        ``num_checks_x``, ``num_checks_z``, ``num_checks``, ``num_qubits``,
+        ``matrix_x``, ``matrix_z`` and a ``get_logical_ops`` method.
+    cp_sat: bool, optional
+        Whether to use the more thorough CP-SAT solver in SMT scheduling.
+    """
+
+    def __init__(self, code: CSSCode, cp_sat: bool = False) -> None:
+        self.code = code
+        self.cp_sat = cp_sat
+
+        self._analyze_code()
+
+    @property
+    def hx_matrix(self):
+        return np.array(self.code.matrix_x, dtype=int)
+
+    @property
+    def hz_matrix(self):
+        return np.array(self.code.matrix_z, dtype=int)
+
+    @property
+    def ancillas(self) -> list[Qubit]:
+        return list(range(self.code.num_checks))
+
+    @property
+    def x_ancillas(self) -> list[Qubit]:
+        return list(range(self.code.num_checks_x))
+
+    @property
+    def z_ancillas(self) -> list[Qubit]:
+        return list(range(self.code.num_checks_x, self.code.num_checks))
+
+    @property
+    def data_qubits(self) -> List[Qubit]:
+        return list(
+            range(self.code.num_checks, self.code.num_checks + self.code.num_qubits)
+        )
+
+    @property
+    def qubits(self) -> List[Qubit]:
+        return list(range(self.code.num_checks + self.code.num_qubits))
+
+    @property
+    def layout(self):
+        return CodeLayout(
+            x_ancillas=self.x_ancillas,
+            z_ancillas=self.z_ancillas,
+            data_qubits=self.data_qubits,
+        )
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    def _analyze_code(self) -> None:
+        """Pre-compute useful code parameters."""
+
+        logical_ops_both = self.code.get_logical_ops()
+        logical_x = logical_ops_both[0]  # Logical X operator
+        logical_z = logical_ops_both[1]  # Logical Z operator
+        logical_x = np.array(logical_x, dtype=int)
+        logical_z = np.array(logical_z, dtype=int)
+
+        if logical_x.size == 0 or logical_z.size == 0:
+            raise ValueError(
+                f"a error code, while x size:{logical_x.size}, and z size:{logical_z}"
+            )
+
+        min_x = min(np.sum(op) for op in logical_x if np.any(op))
+        min_z = min(np.sum(op) for op in logical_z if np.any(op))
+        code_distance = min(min_x, min_z)
+        logger.info(f"code distance:{code_distance}")
+
+    # ------------------------------------------------------------------
+    # Scheduling strategies
+    def compile_naive(self) -> ScheduleInfo:
+        """Compile stabilizer circuits using the naive strategy."""
+        schedule_x, schedule_z = naive_schedule(
+            self.hx_matrix,
+            self.hz_matrix,
+            x_ancillas=self.x_ancillas,
+            z_ancillas=self.z_ancillas,
+            data_qubits=self.data_qubits,
+        )
+        schedule = schedule_x + schedule_z
+        return ScheduleInfo(
+            full_schedule=schedule,
+            x_schedule=schedule_x,
+            z_schedule=schedule_z,
+        )
+
+    def compile_color(self) -> ScheduleInfo:
+        """Compile circuits using the bipartite edge coloring heuristic."""
+        graph_x = parity_check_to_bipartite(
+            self.hx_matrix,
+            ancilla_qubits=self.x_ancillas,
+            data_qubits=self.data_qubits,
+        )
+        coloring_x = bipartite_edge_coloring_heuristic(graph_x)
+        schedule_x = convert_edge_coloring_schedule(coloring_x, stabilizer_type="X")
+
+        graph_z = parity_check_to_bipartite(
+            self.hz_matrix,
+            ancilla_qubits=self.z_ancillas,
+            data_qubits=self.data_qubits,
+        )
+        coloring_z = bipartite_edge_coloring_heuristic(graph_z)
+        schedule_z = convert_edge_coloring_schedule(coloring_z, stabilizer_type="Z")
+
+        schedule = schedule_x + schedule_z
+        return ScheduleInfo(
+            full_schedule=schedule,
+            x_schedule=schedule_x,
+            z_schedule=schedule_z,
+        )
+
+    @property
+    def tanner_graph_degree(self) -> int:
+        row_x, col_x = max_row_column_weight(self.hx_matrix)
+        row_z, col_z = max_row_column_weight(self.hz_matrix)
+        return max(row_x, col_x, row_z, col_z)
+
+    def compile_smt(self) -> ScheduleInfo:
+        """Compile circuits using the SMT-based optimizer."""
+        max_attempts = 2 * self.tanner_graph_degree
+        smt_result = find_minimal_t_max(
+            self.hx_matrix,
+            self.hz_matrix,
+            initial_t_max=self.tanner_graph_degree,
+            max_attempts=max_attempts,
+            cp_sat=self.cp_sat,
+        )
+        if not smt_result:
+            return ScheduleInfo(full_schedule=[], x_schedule=[], z_schedule=[])
+
+        return convert_smt_schedule(visit=smt_result, layout=self.layout)
+
+    def compile_all(self) -> CompilationResult:
+        """Run all scheduling strategies."""
+        return CompilationResult(
+            naive=self.compile_naive(),
+            color=self.compile_color(),
+            smt=self.compile_smt(),
+        )
