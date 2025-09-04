@@ -414,11 +414,9 @@ def bipartite_edge_coloring_heuristic(graph: nx.Graph):
 
 
 def convert_edge_coloring_schedule(
-    edge_coloring, stabilizer_type: str = "Z", **deprecated
+    edge_coloring, stabilizer_type: str = "Z"
 ) -> Schedule:
     """Convert edge coloring to circuit schedule."""
-    if "type" in deprecated:
-        stabilizer_type = deprecated["type"]
 
     orient = {
         "Z": lambda e: e[::-1],
@@ -473,25 +471,27 @@ def visualize_graph(graph, coloring):
 
 
 def _solve_visitation(
-    matrix_x, matrix_z, t_max, max_seconds: int
+    matrix_x, matrix_z, depth_max, max_seconds: int
 ) -> Optional[VisitationResult]:
     """Internal helper to solve visitation constraints."""
     logger.info(f"try solve visit problem with timeout = {max_seconds}s")
     num_data = len(matrix_x[0])
+    assert len(matrix_z[0]) == num_data
+
     model = cp_model.CpModel()
 
     def init_vars(matrix, prefix):
         checks = len(matrix)
         access = [
             [
-                [model.NewBoolVar(f"{prefix}_{i}_{j}_{k}") for k in range(t_max)]
+                [model.NewBoolVar(f"{prefix}_{i}_{j}_{k}") for k in range(depth_max)]
                 for j in range(num_data)
             ]
             for i in range(checks)
         ]
         times = [
             [
-                model.NewIntVar(-1, t_max - 1, f"T_{prefix}_{i}_{j}")
+                model.NewIntVar(-1, depth_max - 1, f"T_{prefix}_{i}_{j}")
                 for j in range(num_data)
             ]
             for i in range(checks)
@@ -505,16 +505,18 @@ def _solve_visitation(
         for i in range(len(matrix)):
             for j in range(num_data):
                 if matrix[i][j] == 1:
-                    model.Add(sum(access[i][j][k] for k in range(t_max)) == 1)
+                    # TODO: How about addExactlyOne
+                    model.Add(sum(access[i][j][k] for k in range(depth_max)) == 1)
                 else:
-                    for k in range(t_max):
+                    # TODO: if sum(access[i][j][k] for k in range(t_max)) == 0?
+                    for k in range(depth_max):
                         model.Add(access[i][j][k] == 0)
 
     apply_matrix(matrix_x, x_access)
     apply_matrix(matrix_z, z_access)
 
     for j in range(num_data):
-        for k in range(t_max):
+        for k in range(depth_max):
             model.Add(
                 sum(x_access[i][j][k] for i in range(len(matrix_x)))
                 + sum(z_access[i][j][k] for i in range(len(matrix_z)))
@@ -523,7 +525,7 @@ def _solve_visitation(
 
     for access in (x_access, z_access):
         for i in range(len(access)):
-            for k in range(t_max):
+            for k in range(depth_max):
                 model.Add(sum(access[i][j][k] for j in range(num_data)) <= 1)
 
     for access, times in ((x_access, t_x), (z_access, t_z)):
@@ -531,7 +533,7 @@ def _solve_visitation(
             for j in range(num_data):
                 model.Add(
                     times[i][j]
-                    == sum((k + 1) * access[i][j][k] for k in range(t_max)) - 1
+                    == sum((k + 1) * access[i][j][k] for k in range(depth_max)) - 1
                 )
 
     for x_idx in range(len(matrix_x)):
@@ -554,7 +556,7 @@ def _solve_visitation(
     solver.parameters.max_time_in_seconds = max_seconds
     status = solver.Solve(model)
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        logger.info(f"Perfect Solution for T_max = {t_max}:")
+        logger.info(f"Perfect Solution for T_max = {depth_max}:")
         return VisitationResult(
             x_check_orders=[
                 [solver.Value(t_x[i][j]) for j in range(num_data)]

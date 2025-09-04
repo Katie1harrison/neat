@@ -3,7 +3,7 @@
 from qldpc import codes
 from sympy import symbols
 
-from qec.auto_compiler import Auto_compiler
+from qec.auto_compiler import AutoCompiler
 
 if __name__ == "__main__":
     # L = 6
@@ -32,7 +32,7 @@ if __name__ == "__main__":
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
-    compiler = Auto_compiler(qecc, cp_sat=True)
+    compiler = AutoCompiler(qecc, cp_sat=True)
 
     result = compiler.compile_all()
 

@@ -36,7 +36,7 @@ class CompilationResult:
         return naive_schedule_flat == color_schedule_flat == smt_schedule_flat
 
 
-class Auto_compiler:
+class AutoCompiler:
     """Utility to generate stabilizer measurement schedules.
 
     Parameters
@@ -108,11 +108,11 @@ class Auto_compiler:
             raise ValueError(
                 f"a error code, while x size:{logical_x.size}, and z size:{logical_z}"
             )
-        else:
-            min_x = min(np.sum(op) for op in logical_x if np.any(op))
-            min_z = min(np.sum(op) for op in logical_z if np.any(op))
-            code_distance = min(min_x, min_z)
-            logger.info(f"code distance:{code_distance}")
+
+        min_x = min(np.sum(op) for op in logical_x if np.any(op))
+        min_z = min(np.sum(op) for op in logical_z if np.any(op))
+        code_distance = min(min_x, min_z)
+        logger.info(f"code distance:{code_distance}")
 
     # ------------------------------------------------------------------
     # Scheduling strategies
