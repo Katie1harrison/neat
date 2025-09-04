@@ -4,7 +4,6 @@ from datetime import datetime
 
 from loguru import logger
 from qldpc import codes
-from sympy import symbols
 
 from qec.auto_compiler import Auto_compiler
 from qec.grid_edge_smt import (
@@ -14,20 +13,28 @@ from qec.grid_edge_smt import (
     NoStrictCrossing,
 )
 
+# from sympy import symbols
+
+
 if __name__ == "__main__":
-    qecc = codes.SurfaceCode(11, 11)
-    x, y = symbols("x y")
-    poly_a = x + 1 + y**2
-    poly_b = y + 1 + x**2
-    l, m = 3, 3
-    qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
+    qecc = codes.SurfaceCode(4, 4)
+    # x, y = symbols("x y")
+    # poly_a = x + 1 + y**2
+    # poly_b = y + 1 + x**2
+    # l, m = 3, 3
+    # qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
     compiler = Auto_compiler(qecc, cp_sat=True)
-    schedule = compile.compile_naive()
-    logger.info(f"schedule:\n{schedule}")
-    schedule = [[sorted(pair) for pair in pairs] for pairs in schedule]
+    scheduleInfo = compiler.compile_naive()
+    logger.info(f"schedule:\n{scheduleInfo}")
+    schedule = [
+        [(gate.control, gate.target) for gate in layer]
+        for layer in scheduleInfo.full_schedule
+    ]
+
+    schedule = [[sorted(pair) for pair in layer] for layer in schedule]
     print("smt schedule (sorted):", schedule)
     ancilla_qubits = list(range(qecc.num_checks))
     n = qecc.num_checks
