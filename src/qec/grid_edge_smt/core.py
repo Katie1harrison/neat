@@ -1,212 +1,19 @@
-"""SMT utilities for reasoning about directed edges on a grid.
-
-The module exposes a small framework built on top of `z3` for modelling
-geometric relationships between directed edges whose endpoints lie on an
-integer grid.  The main entry point is :class:`GridEdgeSMT` which installs
-constraints such as parallelism and non-crossing onto a solver and can also
-verify concrete solutions.
-"""
-
 from __future__ import annotations
 
 import json
-from abc import ABC, abstractmethod
 from copy import deepcopy
 from dataclasses import asdict, dataclass, field
-from functools import cached_property
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type
 
 import matplotlib.pyplot as plt
-import z3
-from loguru import logger
 from matplotlib import cm
 from matplotlib.patches import FancyArrowPatch
+from loguru import logger
+import z3
 
-Node = int
-
-# -------------------------- Predicates (Strategy) --------------------------
-
-Num = Union[int, z3.ArithRef]
-DirectedEdge = Tuple[Node, Node]  # directed edge connected two nodes
-
-
-@dataclass(frozen=True)
-class DirectedLine:
-    """
-    A directed line segment from (x_start, y_start) -> (x_end, y_end).
-    Fields can be Python ints or z3 Int/Arith expressions.
-    """
-
-    x_start: Num
-    x_end: Num
-    y_start: Num
-    y_end: Num
-    is_int: bool = field(init=False)
-
-    def __post_init__(self) -> None:
-        """Validate that all coordinates share the same numeric type."""
-
-        # Collect all fields
-        values = [self.x_start, self.x_end, self.y_start, self.y_end]
-        # Determine type categories
-        is_ints = all(isinstance(v, int) for v in values)
-        is_z3 = all(isinstance(v, z3.ArithRef) for v in values)
-        if not (is_ints or is_z3):
-            raise TypeError(
-                f"All DirectedLine fields must be the same type "
-                f"(int or z3.ArithRef). Got: {[type(v).__name__ for v in values]}"
-            )
-        object.__setattr__(self, "is_int", is_ints)
-
-    @cached_property
-    def dx(self) -> Num:
-        """
-        x distance
-        """
-        return self.x_end - self.x_start
-
-    @cached_property
-    def dy(self) -> Num:
-        """
-        y distance
-        """
-        return self.y_end - self.y_start
-
-    @classmethod
-    def from_nodes(cls, start: Tuple[Num, Num], end: Tuple[Num, Num]):
-        """
-        create cls form start node and end node,
-        where the order of node coords should be (x, y)
-        """
-        return cls(x_start=start[0], x_end=end[0], y_start=start[1], y_end=end[1])
-
-
-class EdgePairPredicate(ABC):
-    """
-    Strategy interface: given two DIRECTED edges self.e1 and self.e2,
-    return either a fast Python bool (if all-int), or a z3 BoolRef (if any symbolic).
-    """
-
-    def __init__(self, edge1: DirectedLine, edge2: DirectedLine):
-        assert (
-            edge1.is_int == edge2.is_int
-        ), "edeg1 and edge2 should have same type of Num."
-
-        self.edge1 = edge1
-        self.edge2 = edge2
-
-    @abstractmethod
-    def to_z3(self) -> z3.BoolRef:
-        """Return a symbolic constraint encoding the predicate."""
-
-    @abstractmethod
-    def to_bool(self) -> bool:
-        """Evaluate the predicate on purely concrete integer coordinates."""
-
-    # t0_bool function should folloow same logic in to_z3, in order to keep consistent.
-
-    def check(self) -> Union[bool, z3.BoolRef]:
-        """
-        Dispatcher:
-        - if both lines are concrete (ints), return fast bool
-        - otherwise, return a z3 BoolRef constraint
-        """
-        if self.edge1.is_int != self.edge2.is_int:
-            raise TypeError("edge 1 and edge 2 should have same type to describe node")
-        if self.edge1.is_int and self.edge2.is_int:
-            return self.to_bool()
-        return self.to_z3()
-
-
-class ParallelAnyDir(EdgePairPredicate):
-    """Edges are parallel (same or opposite direction)."""
-
-    def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        nz1 = z3.Or(dux != 0, duy != 0)
-        nz2 = z3.Or(dvx != 0, dvy != 0)
-        return z3.And(cross == 0, nz1, nz2)
-
-    def to_bool(self) -> bool:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        nz1 = (dux != 0) or (duy != 0)
-        nz2 = (dvx != 0) or (dvy != 0)
-        return (cross == 0) and nz1 and nz2
-
-
-class ParallelSameDir(EdgePairPredicate):
-    """Edges are parallel and oriented in the same direction (dot > 0)."""
-
-    def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        dot = dux * dvx + duy * dvy
-        nz1 = z3.Or(dux != 0, duy != 0)
-        nz2 = z3.Or(dvx != 0, dvy != 0)
-        return z3.And(cross == 0, dot > 0, nz1, nz2)
-
-    def to_bool(self) -> bool:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        dot = dux * dvx + duy * dvy
-        nz1 = (dux != 0) or (duy != 0)
-        nz2 = (dvx != 0) or (dvy != 0)
-        return (cross == 0) and (dot > 0) and nz1 and nz2
-
-
-class NoStrictCrossing(EdgePairPredicate):
-    """
-    Forbid strict crossing by requiring the endpoint order along each axis
-    to be the same (both increasing, both decreasing, or both equal).
-    """
-
-    def to_z3(self) -> z3.BoolRef:
-        a0, a1, a2, a3 = (
-            self.edge1.x_start,
-            self.edge1.x_end,
-            self.edge1.y_start,
-            self.edge1.y_end,
-        )
-        b0, b1, b2, b3 = (
-            self.edge2.x_start,
-            self.edge2.x_end,
-            self.edge2.y_start,
-            self.edge2.y_end,
-        )
-
-        return z3.And(
-            z3.Not(z3.And(a0 == b0, a1 != b1)),
-            z3.Not(z3.And(a1 == b1, a0 != b0)),
-            z3.Not(z3.And(a0 < b0, a1 >= b1)),
-            z3.Not(z3.And(a0 > b0, a1 <= b1)),
-            z3.Not(z3.And(a2 == b2, a3 != b3)),
-            z3.Not(z3.And(a3 == b3, a2 != b2)),
-            z3.Not(z3.And(a2 < b2, a3 >= b3)),
-            z3.Not(z3.And(a2 > b2, a3 <= b3)),
-        )
-
-    def to_bool(self) -> bool:
-        def check(a0, a1, b0, b1):
-            return not (
-                (a0 == b0 and a1 != b1)
-                or (a1 == b1 and a0 != b0)
-                or (a0 < b0 and a1 >= b1)
-                or (a0 > b0 and a1 <= b1)
-            )
-
-        return check(
-            self.edge1.x_start, self.edge1.x_end, self.edge2.x_start, self.edge2.x_end
-        ) and check(
-            self.edge1.y_start, self.edge1.y_end, self.edge2.y_start, self.edge2.y_end
-        )
-
+from .geometry import DirectedEdge, DirectedLine, Node, Num
+from .predicates import EdgePairPredicate, NoStrictCrossing, ParallelAnyDir, ParallelSameDir
 
 # -------------------------- Configuration & DTOs --------------------------
 
@@ -998,6 +805,3 @@ class GridSolution:
 
             ax.set_title(f"GridSolution Visualization of {edge_set.name}")
             # save figure
-            save_path = folder_path / f"move_{i}.png"
-            fig.savefig(save_path, dpi=150, bbox_inches="tight")
-            fig.close()
