@@ -1,5 +1,8 @@
 # Automated Syndrome Measurement Circuit Compiler
 
+from datetime import datetime
+
+from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
@@ -24,6 +27,8 @@ if __name__ == "__main__":
     # hamming_code = codes.HammingCode(3)
     # hgp_code = codes.HGPCode(hamming_code, hamming_code)
     # qecc = hgp_code
+    logger.remove()
+    logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
     x, y = symbols("x y")
     poly_a = x + 1 + y**2
