@@ -5,7 +5,7 @@ Origin Author: Kai Zhang
 
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import chain, combinations
+from itertools import chain
 from typing import Iterable, Iterator, List, Optional, Set
 
 import matplotlib.pyplot as plt
@@ -488,8 +488,10 @@ class VisitationModel:
 
         self._apply_check_matrix(self.x_checks, self._x_orders)
         self._apply_check_matrix(self.z_checks, self._z_orders)
+
         self._add_data_qubit_constraints()
-        self._add_ancilla_constraints()
+        self._add_ancilla_constraints(self.x_checks, self._x_orders)
+        self._add_ancilla_constraints(self.z_checks, self._z_orders)
         self._add_commutation_constraints()
 
     def _create_variables(self, matrix, prefix):
@@ -514,61 +516,68 @@ class VisitationModel:
                     self.model.Add(orders[i][j] == -1)
 
     def _add_data_qubit_constraints(self):
-        """Ensure all active operations on a data qubit occur at distinct times."""
-        for d in range(self.num_data_qubits):
-            times: List[cp_model.IntVar] = []
-            actives: List[cp_model.BoolVar] = []
-            for i in range(len(self.x_checks)):
-                times.append(self._x_orders[i][d])
-                active = self.model.NewBoolVar(f"act_x{i}_{d}")
-                self.model.Add(active == int(self.x_checks[i][d]))
-                actives.append(active)
-            for i in range(len(self.z_checks)):
-                times.append(self._z_orders[i][d])
-                active = self.model.NewBoolVar(f"act_z{i}_{d}")
-                self.model.Add(active == int(self.z_checks[i][d]))
-                actives.append(active)
-            for (t1, a1), (t2, a2) in combinations(zip(times, actives), 2):
-                self.model.Add(t1 != t2).OnlyEnforceIf([a1, a2])
+        """Ensure checks on the same data qubit occur at distinct times."""
+        for qubit in range(self.num_data_qubits):
+            active_times = [
+                self._x_orders[x][qubit]
+                for x in range(len(self.x_checks))
+                if self.x_checks[x][qubit]
+            ] + [
+                self._z_orders[z][qubit]
+                for z in range(len(self.z_checks))
+                if self.z_checks[z][qubit]
+            ]
+            if len(active_times) > 1:
+                logger.debug(
+                    f"{active_times} should different cause"
+                    f" occupy same data qubit {qubit}"
+                )
+                self.model.AddAllDifferent(active_times)
 
-    def _add_ancilla_constraints(self):
+    def _add_ancilla_constraints(self, checks, orders):
         """Ensure all checks performed by an ancilla occur at distinct times."""
-        for checks, times in (
-            (self.x_checks, self._x_orders),
-            (self.z_checks, self._z_orders),
-        ):
-            for i, row in enumerate(checks):
-                ops: List[cp_model.IntVar] = []
-                actives: List[cp_model.BoolVar] = []
-                for j, val in enumerate(row):
-                    ops.append(times[i][j])
-                    active = self.model.NewBoolVar(f"act_{i}_{j}")
-                    self.model.Add(active == int(val))
-                    actives.append(active)
-                for (t1, a1), (t2, a2) in combinations(zip(ops, actives), 2):
-                    self.model.Add(t1 != t2).OnlyEnforceIf([a1, a2])
+        for ancilla, row in enumerate(checks):
+            active_data = [orders[ancilla][j] for j, val in enumerate(row) if val]
+            if len(active_data) > 1:
+                logger.debug(
+                    f"{active_data} should diff cause occupy"
+                    f"same ancilla qubit {ancilla}"
+                )
+                self.model.AddAllDifferent(active_data)
 
     def _add_commutation_constraints(self):
-        """Enforce even parity of conflicting X/Z checks."""
-        for x_idx, x_row in enumerate(self.x_checks):
-            for z_idx, z_row in enumerate(self.z_checks):
-                common = [k for k, (x, z) in enumerate(zip(x_row, z_row)) if x and z]
-                if not common:
+        """Require overlapping X/Z checks to commute on shared data qubits."""
+        for x_ancilla, x_row in enumerate(self.x_checks):
+            for z_ancilla, z_row in enumerate(self.z_checks):
+                overlap = [d for d, (x, z) in enumerate(zip(x_row, z_row)) if x and z]
+                if not overlap:
                     continue
-                comps = []
-                for k in common:
-                    cmp_var = self.model.NewBoolVar(f"cmp_x{x_idx}_z{z_idx}_k{k}")
-                    self.model.Add(
-                        self._x_orders[x_idx][k] < self._z_orders[z_idx][k]
-                    ).OnlyEnforceIf(cmp_var)
-                    self.model.Add(
-                        self._x_orders[x_idx][k] >= self._z_orders[z_idx][k]
-                    ).OnlyEnforceIf(cmp_var.Not())
-                    comps.append(cmp_var)
-                parity = self.model.NewIntVar(
-                    0, len(common) // 2, f"even_x{x_idx}_z{z_idx}"
+
+                logger.debug(f"x row: {x_row}, and z row: {z_row}, thus")
+                logger.debug(
+                    f"x ancilla {x_ancilla} and z ancilla {z_ancilla} "
+                    f"overlap in qubits {overlap}"
                 )
-                self.model.Add(sum(comps) == 2 * parity)
+                before_flags = []
+                for qubit in overlap:
+                    before = self.model.NewBoolVar(
+                        f"cmp_x{x_ancilla}_z{z_ancilla}_d{qubit}"
+                    )
+                    self.model.Add(
+                        self._x_orders[x_ancilla][qubit]
+                        < self._z_orders[z_ancilla][qubit]
+                    ).OnlyEnforceIf(before)
+                    self.model.Add(
+                        self._x_orders[x_ancilla][qubit]
+                        > self._z_orders[z_ancilla][qubit]
+                    ).OnlyEnforceIf(before.Not())
+                    before_flags.append(before)
+
+                parity = self.model.NewIntVar(
+                    0, len(overlap) // 2, f"even_x{x_ancilla}_z{z_ancilla}"
+                )
+                self.model.Add(sum(before_flags) == 2 * parity)
+                # self.model.AddModuloEquality(0, sum(before_flags), 2)
 
     # ------------------------------------------------------------------
     # Solving utilities
