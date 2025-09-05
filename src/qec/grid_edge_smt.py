@@ -61,16 +61,12 @@ class DirectedLine:
 
     @cached_property
     def dx(self) -> Num:
-        """
-        x distance
-        """
+        """x distance"""
         return self.x_end - self.x_start
 
     @cached_property
     def dy(self) -> Num:
-        """
-        y distance
-        """
+        """y distance"""
         return self.y_end - self.y_start
 
     @classmethod
@@ -104,7 +100,7 @@ class EdgePairPredicate(ABC):
     def to_bool(self) -> bool:
         """Evaluate the predicate on purely concrete integer coordinates."""
 
-    # t0_bool function should folloow same logic in to_z3, in order to keep consistent.
+    # t0_bool function should follow same logic in to_z3, in order to keep consistent.
 
     def check(self) -> Union[bool, z3.BoolRef]:
         """
