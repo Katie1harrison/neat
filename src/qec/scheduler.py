@@ -5,7 +5,7 @@ Origin Author: Kai Zhang
 
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import chain
+from itertools import chain, combinations
 from typing import Iterable, Iterator, List, Optional, Set
 
 import matplotlib.pyplot as plt
@@ -467,8 +467,7 @@ class VisitationModel:
 
         # Placeholders populated when ``solve`` is invoked
         self.model: cp_model.CpModel | None = None
-        self._x_access = self._z_access = None
-        self._t_x = self._t_z = None
+        self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
 
     @property
@@ -484,73 +483,70 @@ class VisitationModel:
 
         self.depth_limit = depth_limit
         self.model = cp_model.CpModel()
-        self._x_access, self._t_x = self._create_variables(self.x_checks, "X")
-        self._z_access, self._t_z = self._create_variables(self.z_checks, "Z")
+        self._x_orders = self._create_variables(self.x_checks, "X")
+        self._z_orders = self._create_variables(self.z_checks, "Z")
 
-        self._apply_check_matrix(self.x_checks, self._x_access)
-        self._apply_check_matrix(self.z_checks, self._z_access)
+        self._apply_check_matrix(self.x_checks, self._x_orders)
+        self._apply_check_matrix(self.z_checks, self._z_orders)
         self._add_data_qubit_constraints()
         self._add_ancilla_constraints()
-        self._link_time_variables()
         self._add_commutation_constraints()
 
     def _create_variables(self, matrix, prefix):
-        """Create access and time variables for ``matrix``."""
-        access = [
-            [
-                [
-                    self.model.NewBoolVar(f"{prefix}_{i}_{j}_{k}")
-                    for k in range(self.depth_limit)
-                ]
-                for j in range(len(matrix[0]))
-            ]
-            for i in range(len(matrix))
-        ]
-        # access[i][d][t] means when depth = t,
-        # if ancilla qubit i will check data qubit d
-        #  prefix = X means x_ancilla, = z means z_ancilla
-
-        times = [
+        """Create time variables for ``matrix``."""
+        m, n = len(matrix), len(matrix[0])
+        orders = [
             [
                 self.model.NewIntVar(-1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}")
-                for j in range(len(matrix[0]))
+                for j in range(n)
             ]
-            for i in range(len(matrix))
+            for i in range(m)
         ]
-        return access, times
+        return orders
 
-    def _apply_check_matrix(self, matrix, access):
-        """Enforce access variables to match ``matrix`` entries."""
-        for i, row in enumerate(matrix):
+    def _apply_check_matrix(self, check_matrix, orders):
+        """Restrict time variables according to ``matrix`` entries."""
+        for i, row in enumerate(check_matrix):
             for j, val in enumerate(row):
-                self.model.Add(sum(access[i][j]) == (1 if val else 0))
+                if val:
+                    self.model.Add(orders[i][j] >= 0)
+                else:
+                    self.model.Add(orders[i][j] == -1)
 
     def _add_data_qubit_constraints(self):
-        """Prevent data-qubit conflicts across time steps."""
+        """Ensure all active operations on a data qubit occur at distinct times."""
         for d in range(self.num_data_qubits):
-            for t in range(self.depth_limit):
-                self.model.Add(
-                    sum(self._x_access[x][d][t] for x in range(len(self.x_checks)))
-                    + sum(self._z_access[z][d][t] for z in range(len(self.z_checks)))
-                    <= 1
-                )
+            times: List[cp_model.IntVar] = []
+            actives: List[cp_model.BoolVar] = []
+            for i in range(len(self.x_checks)):
+                times.append(self._x_orders[i][d])
+                active = self.model.NewBoolVar(f"act_x{i}_{d}")
+                self.model.Add(active == int(self.x_checks[i][d]))
+                actives.append(active)
+            for i in range(len(self.z_checks)):
+                times.append(self._z_orders[i][d])
+                active = self.model.NewBoolVar(f"act_z{i}_{d}")
+                self.model.Add(active == int(self.z_checks[i][d]))
+                actives.append(active)
+            for (t1, a1), (t2, a2) in combinations(zip(times, actives), 2):
+                self.model.Add(t1 != t2).OnlyEnforceIf([a1, a2])
 
     def _add_ancilla_constraints(self):
-        """Ensure each ancilla interacts with at most one data qubit per tick."""
-        for access in (self._x_access, self._z_access):
-            for ops in access:
-                for t in range(self.depth_limit):
-                    self.model.Add(sum(op[t] for op in ops) <= 1)
-
-    def _link_time_variables(self):
-        """Link one-hot access variables to integer time indices."""
-        for access, times in ((self._x_access, self._t_x), (self._z_access, self._t_z)):
-            for i, ops in enumerate(access):
-                for j, choices in enumerate(ops):
-                    self.model.Add(
-                        times[i][j]
-                        == sum((k + 1) * v for k, v in enumerate(choices)) - 1
-                    )
+        """Ensure all checks performed by an ancilla occur at distinct times."""
+        for checks, times in (
+            (self.x_checks, self._x_orders),
+            (self.z_checks, self._z_orders),
+        ):
+            for i, row in enumerate(checks):
+                ops: List[cp_model.IntVar] = []
+                actives: List[cp_model.BoolVar] = []
+                for j, val in enumerate(row):
+                    ops.append(times[i][j])
+                    active = self.model.NewBoolVar(f"act_{i}_{j}")
+                    self.model.Add(active == int(val))
+                    actives.append(active)
+                for (t1, a1), (t2, a2) in combinations(zip(ops, actives), 2):
+                    self.model.Add(t1 != t2).OnlyEnforceIf([a1, a2])
 
     def _add_commutation_constraints(self):
         """Enforce even parity of conflicting X/Z checks."""
@@ -563,10 +559,10 @@ class VisitationModel:
                 for k in common:
                     cmp_var = self.model.NewBoolVar(f"cmp_x{x_idx}_z{z_idx}_k{k}")
                     self.model.Add(
-                        self._t_x[x_idx][k] < self._t_z[z_idx][k]
+                        self._x_orders[x_idx][k] < self._z_orders[z_idx][k]
                     ).OnlyEnforceIf(cmp_var)
                     self.model.Add(
-                        self._t_x[x_idx][k] >= self._t_z[z_idx][k]
+                        self._x_orders[x_idx][k] >= self._z_orders[z_idx][k]
                     ).OnlyEnforceIf(cmp_var.Not())
                     comps.append(cmp_var)
                 parity = self.model.NewIntVar(
@@ -589,10 +585,10 @@ class VisitationModel:
             logger.info(f"Perfect Solution for T_max = {self.depth_limit}:")
             return VisitationResult(
                 x_check_orders=[
-                    [solver.Value(d) for d in ancilla] for ancilla in self._t_x
+                    [solver.Value(d) for d in ancilla] for ancilla in self._x_orders
                 ],
                 z_check_orders=[
-                    [solver.Value(d) for d in ancilla] for ancilla in self._t_z
+                    [solver.Value(d) for d in ancilla] for ancilla in self._z_orders
                 ],
             )
         if status == cp_model.INFEASIBLE:
