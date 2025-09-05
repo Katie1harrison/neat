@@ -193,49 +193,19 @@ class NoStrictCrossing(EdgePairPredicate):
         )
 
     def to_bool(self) -> bool:
-        if (
-            self.edge1.x_start == self.edge2.x_start
-            and self.edge1.x_end != self.edge2.x_end
-        ):
-            return False
-        if (
-            self.edge1.x_end == self.edge2.x_end
-            and self.edge1.x_start != self.edge2.x_start
-        ):
-            return False
-        if (
-            self.edge1.x_start < self.edge2.x_start
-            and self.edge1.x_end >= self.edge2.x_end
-        ):
-            return False
-        if (
-            self.edge1.x_start > self.edge2.x_start
-            and self.edge1.x_end <= self.edge2.x_end
-        ):
-            return False
+        def check(a0, a1, b0, b1):
+            return not (
+                (a0 == b0 and a1 != b1)
+                or (a1 == b1 and a0 != b0)
+                or (a0 < b0 and a1 >= b1)
+                or (a0 > b0 and a1 <= b1)
+            )
 
-        if (
-            self.edge1.y_start == self.edge2.y_start
-            and self.edge1.y_end != self.edge2.y_end
-        ):
-            return False
-        if (
-            self.edge1.y_end == self.edge2.y_end
-            and self.edge1.y_start != self.edge2.y_start
-        ):
-            return False
-        if (
-            self.edge1.y_start < self.edge2.y_start
-            and self.edge1.y_end >= self.edge2.y_end
-        ):
-            return False
-        if (
-            self.edge1.y_start > self.edge2.y_start
-            and self.edge1.y_end <= self.edge2.y_end
-        ):
-            return False
-
-        return True
+        return check(
+            self.edge1.x_start, self.edge1.x_end, self.edge2.x_start, self.edge2.x_end
+        ) and check(
+            self.edge1.y_start, self.edge1.y_end, self.edge2.y_start, self.edge2.y_end
+        )
 
 
 # -------------------------- Configuration & DTOs --------------------------
@@ -812,7 +782,7 @@ class GridSolution:
                 }
                 for es in self.edge_sets
             ],
-            "collapsible_groups": [[node for node in group] for group in self.groups],
+            "collapsible_groups": [list(group) for group in self.groups],
             "config": asdict(self.cfg) if self.cfg else None,
         }
 
@@ -1008,7 +978,7 @@ class GridSolution:
         folder_path.mkdir(parents=True, exist_ok=True)
 
         for i, edge_set in enumerate(self.edge_sets):
-            ax, plt = self.visualize_static(show_nodes=edge_set.nodes)
+            ax, fig = self.visualize_static(show_nodes=edge_set.nodes)
 
             # draw edges
             for idx, (u, v) in enumerate(edge_set.edges):
@@ -1029,5 +999,5 @@ class GridSolution:
             ax.set_title(f"GridSolution Visualization of {edge_set.name}")
             # save figure
             save_path = folder_path / f"move_{i}.png"
-            plt.savefig(save_path, dpi=150, bbox_inches="tight")
-            plt.close()
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            fig.close()

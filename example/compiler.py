@@ -32,7 +32,7 @@ if __name__ == "__main__":
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
-    compiler = AutoCompiler(qecc, cp_sat=True)
+    compiler = AutoCompiler(qecc)
 
     result = compiler.compile_all()
 

@@ -262,8 +262,10 @@ class ScheduleInfo:
 class VisitationResult:
     """Solution to visitation constraints for X and Z checks."""
 
-    x_check_orders: List[List[Qubit]]
-    z_check_orders: List[List[Qubit]]
+    x_check_orders: List[List[int]]
+    # x_check_orders[i][j] = d if d != -1 means:
+    # ancilla i visit data qubit j when time = d
+    z_check_orders: List[List[int]]
 
 
 def _collect_cnot_ops(
@@ -327,338 +329,297 @@ def naive_schedule(
     return schedule_x, schedule_z
 
 
-def parity_check_to_bipartite(check_matrix, ancilla_qubits, data_qubits) -> nx.Graph:
-    """Convert the parity-check matrix H into a bipartite graph.
+class ColoringModel:
+    """Heuristic bipartite edge-coloring model.
 
-    Args:
-        H (numpy.array | List): an m x n check matrix.
-        ancilla_qubits (List): ancilla qubit list
-        data_qubits (List): data qubit lise
-
-    Returns:
-        G: A networkx.Graph object representing the bipartite graph.
+    This model builds the bipartite interaction graph from a parity-check
+    matrix, applies a greedy edge-coloring heuristic and converts the result
+    into a :class:`Schedule`. A small visualization helper is also provided
+    for debugging.
     """
-    m, n = (
-        check_matrix.shape
-    )  # m is the number of check equations, n is the number of bits
-    graph = nx.Graph()
 
-    # Add left-side nodes (Checks): named A1, A2, ..., AM
-    for ancilla_qubit in ancilla_qubits:
-        graph.add_node(ancilla_qubit, bipartite=0)
+    def __init__(
+        self,
+        check_matrix: np.ndarray,
+        ancilla_qubits: list[Qubit],
+        data_qubits: list[Qubit],
+    ) -> None:
+        self.check_matrix = check_matrix
+        self.ancilla_qubits = ancilla_qubits
+        self.data_qubits = data_qubits
 
-    # Add right-side nodes (Bits): named Q1, Q2, ..., QN
-    for data_qubit in data_qubits:
-        graph.add_node(data_qubit, bipartite=1)
+        self._graph: nx.Graph = self._build_graph()
+        self._coloring: dict[tuple[Qubit, Qubit], int] = self._color_graph(self._graph)
 
-    # Add edges: connect Check and Bit nodes where H has 1
-    for i in range(m):
-        for j in range(n):
-            if check_matrix[i][j] == 1:
-                graph.add_edge(ancilla_qubits[i], data_qubits[j])
+    def _build_graph(self) -> nx.Graph:
+        """Construct the bipartite interaction graph."""
+        graph: nx.Graph = nx.Graph()
+        m, n = self.check_matrix.shape
+        for anc in self.ancilla_qubits:
+            graph.add_node(anc, bipartite=0)
 
-    return graph
+        for data in self.data_qubits:
+            graph.add_node(data, bipartite=1)
+        for i in range(m):
+            for j in range(n):
+                if self.check_matrix[i][j] == 1:
+                    graph.add_edge(self.ancilla_qubits[i], self.data_qubits[j])
 
+        return graph
 
-def bipartite_edge_coloring_heuristic(graph: nx.Graph):
-    """Heuristic edge coloring for bipartite graphs."""
-    if not nx.is_bipartite(graph):
-        raise ValueError("The input graph is not bipartite")
+    @staticmethod
+    def _color_graph(graph: nx.Graph) -> dict[tuple[Qubit, Qubit], int]:
+        """Color edges via repeated maximum matchings.
 
-    max_degree = max(graph.degree(node) for node in graph.nodes())
-    coloring = {edge: None for edge in graph.edges()}
+        Bipartite graphs can be edge-colored with ``Δ`` colors where ``Δ`` is the
+        maximum degree.  We repeatedly extract a maximum matching and assign a
+        new color until all edges are colored.  This greatly simplifies the
+        previous heuristic and avoids several bookkeeping passes.
+        """
+        if not nx.is_bipartite(graph):
+            raise ValueError("The input graph is not bipartite")
 
-    def normalize(u, v):
-        return (u, v) if (u, v) in coloring else (v, u)
+        max_degree = max(dict(graph.degree()).values())
+        uncolored: set[tuple[Qubit, Qubit]] = set(graph.edges())
+        coloring: dict[tuple[Qubit, Qubit], int] = {}
 
-    def refresh_used(vertex):
-        used_colors[vertex] = {
-            coloring[normalize(u, v)]
-            for u, v in graph.edges(vertex)
-            if coloring[normalize(u, v)] is not None
-        }
+        def normalize(edge: tuple[Qubit, Qubit]) -> tuple[Qubit, Qubit]:
+            u, v = edge
+            return edge if edge in uncolored else (v, u)
 
-    colored_edges = 0
-    for color in range(max_degree):
-        edges_to_color = [edge for edge in graph.edges() if coloring[edge] is None]
-        if not edges_to_color:
-            break
-        subgraph = graph.edge_subgraph(edges_to_color)
-        matching = nx.max_weight_matching(subgraph, maxcardinality=True)
-        for u, v in matching:
-            edge = normalize(u, v)
-            coloring[edge] = color
-            colored_edges += 1
+        color = 0
+        while uncolored:
+            subgraph = graph.edge_subgraph(uncolored)
+            matching = nx.max_weight_matching(subgraph, maxcardinality=True)
+            if not matching:
+                raise RuntimeError("Failed to find matching for remaining edges")
+            for edge in matching:
+                norm = normalize(edge)
+                coloring[norm] = color
+                uncolored.remove(norm)
+            color += 1
 
-    if colored_edges == len(graph.edges()):
-        logger.info("Simple case, coloring completed within Δ time steps!")
+        if color > max_degree:
+            raise RuntimeError("Edge coloring exceeded maximum degree")
+
         return coloring
 
-    used_colors = {node: set() for node in graph.nodes()}
-    for (u, v), color in coloring.items():
-        if color is not None:
-            used_colors[u].add(color)
-            used_colors[v].add(color)
+    def schedule(self, stabilizer_type: str) -> Schedule:
+        """return schedule for X/Z stabilizer"""
 
-    uncolored_edges = [edge for edge in graph.edges() if coloring[edge] is None]
+        if stabilizer_type not in ("X", "Z"):
+            raise ValueError(
+                f"Invalid stabilizer_type '{stabilizer_type}'."
+                "Supported types: 'Z', 'X'."
+            )
 
-    for edge in uncolored_edges:
-        node_x, node_y = edge
+        if self._graph is None:
+            raise ValueError("Graph is not completed")
+        if self._coloring is None:
+            raise ValueError("Coloring has not been computed yet")
 
-        free_colors_x = set(range(max_degree)) - used_colors[node_x]
-        free_colors_y = set(range(max_degree)) - used_colors[node_y]
+        orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[stabilizer_type]
 
-        common_free_colors = free_colors_x & free_colors_y
-        if common_free_colors:
-            chosen_color = min(common_free_colors)
-            coloring[edge] = chosen_color
-            used_colors[node_x].add(chosen_color)
-            used_colors[node_y].add(chosen_color)
-        else:
-            c_color = min(free_colors_x)
-            for neighbor in graph.neighbors(node_y):
-                e_prime = normalize(node_y, neighbor)
-                if coloring[e_prime] == c_color:
-                    break
+        edges_by_color: dict[int, GateLayer] = defaultdict(list)
+        for edge, color in self._coloring.items():
+            ctrl, tgt = orient(edge)
+            edges_by_color[color].append(CNOTGate(ctrl, tgt))
 
-            d_color = min(free_colors_y)
+        return Schedule([gates for _, gates in sorted(edges_by_color.items())])
 
-            path = [node_y]
-            current = node_y
-            current_color = c_color
-
-            while True:
-                next_vertex = None
-                for nbr in graph.neighbors(current):
-                    e = normalize(current, nbr)
-                    if coloring[e] == current_color:
-                        next_vertex = nbr
-                        break
-                if next_vertex is None:
-                    break
-                path.append(next_vertex)
-                current = next_vertex
-                current_color = d_color if current_color == c_color else c_color
-
-            for i in range(len(path) - 1):
-                u, v = path[i], path[i + 1]
-                e = normalize(u, v)
-                if coloring[e] == c_color:
-                    coloring[e] = d_color
-                elif coloring[e] == d_color:
-                    coloring[e] = c_color
-
-            for vertex in (path[0], path[-1]):
-                refresh_used(vertex)
-
-            coloring[edge] = c_color
-            used_colors[node_x].add(c_color)
-            used_colors[node_y].add(c_color)
-
-    return coloring
-
-
-def convert_edge_coloring_schedule(
-    edge_coloring, stabilizer_type: str = "Z"
-) -> Schedule:
-    """Convert edge coloring to circuit schedule."""
-
-    orient = {
-        "Z": lambda e: e[::-1],
-        "X": lambda e: e,
-    }.get(stabilizer_type)
-    if orient is None:
-        raise ValueError(
-            f"Invalid stabilizer_type '{stabilizer_type}'. Supported types: 'Z', 'X'."
+    def visualize(self) -> None:
+        """Visualize the colored bipartite graph."""
+        if not self._coloring:
+            raise ValueError("Call solve() before visualize()")
+        left_nodes = {
+            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 0
+        }
+        right_nodes = {
+            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 1
+        }
+        pos: dict[Qubit, tuple[int, int]] = {}
+        for idx, node in enumerate(left_nodes):
+            pos[node] = (idx, 5)
+        for idx, node in enumerate(right_nodes):
+            pos[node] = (idx, 0)
+        edge_colors = [self._coloring[edge] for edge in self._graph.edges()]
+        nx.draw(
+            self._graph,
+            pos,
+            with_labels=True,
+            node_color="lightblue",
+            edge_color=edge_colors,
+            edge_cmap=plt.cm.get_cmap("rainbow"),
+            width=2,
         )
-
-    edges_by_color: dict[int, GateLayer] = defaultdict(list)
-    for edge, color in edge_coloring.items():
-        ctrl, tgt = orient(edge)
-        edges_by_color[color].append(CNOTGate(ctrl, tgt))
-
-    return Schedule([edges for _, edges in sorted(edges_by_color.items())])
+        plt.title("Bipartite Graph Coloring")
+        plt.show()
 
 
-def visualize_graph(graph, coloring):
-    """Visualize the graph and edge coloring"""
-    # Get the two sets of nodes in the bipartite graph
-    left_nodes = {n for n, d in graph.nodes(data=True) if d.get("bipartite") == 0}
-    right_nodes = {n for n, d in graph.nodes(data=True) if d.get("bipartite") == 1}
+class VisitationModel:
+    """CP-SAT model for the visitation scheduling problem."""
 
-    # Set the y-coordinate of left nodes to 5, right nodes to 0
-    pos = {}
+    def __init__(self, x_checks, z_checks) -> None:
+        """Store parity-check matrices without building the solver model."""
 
-    # Left nodes, y = 5, different x coordinates
-    for idx, node in enumerate(left_nodes):  # Left nodes
-        pos[node] = (idx, 5)  # Different x, fixed y = 5
+        self.x_checks = x_checks
+        self.z_checks = z_checks
 
-    # Right nodes, y = 0, different x coordinates
-    for idx, node in enumerate(right_nodes):  # Right nodes
-        pos[node] = (idx, 0)  # Different x, fixed y = 0
+        # Placeholders populated when ``solve`` is invoked
+        self.model: cp_model.CpModel | None = None
+        self._x_access = self._z_access = None
+        self._t_x = self._t_z = None
+        self.depth_limit: int = 0
 
-    # Get edge colors
-    edge_colors = [coloring[edge] for edge in graph.edges()]
+    @property
+    def num_data_qubits(self) -> int:
+        """return the data qubits number"""
+        assert len(self.x_checks[0]) == len(self.z_checks[0])
+        return len(self.x_checks[0])
 
-    # Draw the graph
-    nx.draw(
-        graph,
-        pos,
-        with_labels=True,
-        node_color="lightblue",
-        edge_color=edge_colors,
-        edge_cmap=plt.cm.rainbow,
-        width=2,
-    )
+    # ------------------------------------------------------------------
+    # Model construction helpers
+    def _build_model(self, depth_limit: int) -> None:
+        """Create the underlying CP-SAT model for a given depth limit."""
 
-    plt.title("Bipartite Graph Coloring")
-    plt.show()
+        self.depth_limit = depth_limit
+        self.model = cp_model.CpModel()
+        self._x_access, self._t_x = self._create_variables(self.x_checks, "X")
+        self._z_access, self._t_z = self._create_variables(self.z_checks, "Z")
 
+        self._apply_check_matrix(self.x_checks, self._x_access)
+        self._apply_check_matrix(self.z_checks, self._z_access)
+        self._add_data_qubit_constraints()
+        self._add_ancilla_constraints()
+        self._link_time_variables()
+        self._add_commutation_constraints()
 
-def _solve_visitation(
-    matrix_x, matrix_z, depth_max, max_seconds: int
-) -> Optional[VisitationResult]:
-    """Internal helper to solve visitation constraints."""
-    logger.info(f"Solving visitation problem with timeout {max_seconds}s")
-    num_data = len(matrix_x[0])
-    assert len(matrix_z[0]) == num_data
-
-    model = cp_model.CpModel()
-
-    def init_vars(matrix, prefix):
-        checks = len(matrix)
+    def _create_variables(self, matrix, prefix):
+        """Create access and time variables for ``matrix``."""
         access = [
             [
-                [model.NewBoolVar(f"{prefix}_{i}_{j}_{k}") for k in range(depth_max)]
-                for j in range(num_data)
+                [
+                    self.model.NewBoolVar(f"{prefix}_{i}_{j}_{k}")
+                    for k in range(self.depth_limit)
+                ]
+                for j in range(len(matrix[0]))
             ]
-            for i in range(checks)
+            for i in range(len(matrix))
         ]
+        # access[i][d][t] means when depth = t,
+        # if ancilla qubit i will check data qubit d
+        #  prefix = X means x_ancilla, = z means z_ancilla
+
         times = [
             [
-                model.NewIntVar(-1, depth_max - 1, f"T_{prefix}_{i}_{j}")
-                for j in range(num_data)
+                self.model.NewIntVar(-1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}")
+                for j in range(len(matrix[0]))
             ]
-            for i in range(checks)
+            for i in range(len(matrix))
         ]
         return access, times
 
-    x_access, t_x = init_vars(matrix_x, "X")
-    z_access, t_z = init_vars(matrix_z, "Z")
+    def _apply_check_matrix(self, matrix, access):
+        """Enforce access variables to match ``matrix`` entries."""
+        for i, row in enumerate(matrix):
+            for j, val in enumerate(row):
+                self.model.Add(sum(access[i][j]) == (1 if val else 0))
 
-    def apply_matrix(matrix, access):
-        for i in range(len(matrix)):
-            for j in range(num_data):
-                if matrix[i][j] == 1:
-                    # TODO: How about addExactlyOne
-                    model.Add(sum(access[i][j][k] for k in range(depth_max)) == 1)
-                else:
-                    # TODO: if sum(access[i][j][k] for k in range(t_max)) == 0?
-                    for k in range(depth_max):
-                        model.Add(access[i][j][k] == 0)
-
-    apply_matrix(matrix_x, x_access)
-    apply_matrix(matrix_z, z_access)
-
-    for j in range(num_data):
-        for k in range(depth_max):
-            model.Add(
-                sum(x_access[i][j][k] for i in range(len(matrix_x)))
-                + sum(z_access[i][j][k] for i in range(len(matrix_z)))
-                <= 1
-            )
-
-    for access in (x_access, z_access):
-        for i in range(len(access)):
-            for k in range(depth_max):
-                model.Add(sum(access[i][j][k] for j in range(num_data)) <= 1)
-
-    for access, times in ((x_access, t_x), (z_access, t_z)):
-        for i in range(len(access)):
-            for j in range(num_data):
-                model.Add(
-                    times[i][j]
-                    == sum((k + 1) * access[i][j][k] for k in range(depth_max)) - 1
+    def _add_data_qubit_constraints(self):
+        """Prevent data-qubit conflicts across time steps."""
+        for d in range(self.num_data_qubits):
+            for t in range(self.depth_limit):
+                self.model.Add(
+                    sum(self._x_access[x][d][t] for x in range(len(self.x_checks)))
+                    + sum(self._z_access[z][d][t] for z in range(len(self.z_checks)))
+                    <= 1
                 )
 
-    for x_idx in range(len(matrix_x)):
-        for z_idx in range(len(matrix_z)):
-            common = [
-                k for k in range(num_data) if matrix_x[x_idx][k] and matrix_z[z_idx][k]
-            ]
-            if not common:
-                continue
-            comps = []
-            for k in common:
-                cmp_var = model.NewBoolVar(f"cmp_x{x_idx}_z{z_idx}_k{k}")
-                model.Add(t_x[x_idx][k] < t_z[z_idx][k]).OnlyEnforceIf(cmp_var)
-                model.Add(t_x[x_idx][k] >= t_z[z_idx][k]).OnlyEnforceIf(cmp_var.Not())
-                comps.append(cmp_var)
-            parity = model.NewIntVar(0, len(common) // 2, f"even_x{x_idx}_z{z_idx}")
-            model.Add(sum(comps) == 2 * parity)
+    def _add_ancilla_constraints(self):
+        """Ensure each ancilla interacts with at most one data qubit per tick."""
+        for access in (self._x_access, self._z_access):
+            for ops in access:
+                for t in range(self.depth_limit):
+                    self.model.Add(sum(op[t] for op in ops) <= 1)
 
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = max_seconds
-    status = solver.Solve(model)
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        logger.info(f"Perfect Solution for T_max = {depth_max}:")
-        return VisitationResult(
-            x_check_orders=[
-                [solver.Value(t_x[i][j]) for j in range(num_data)]
-                for i in range(len(matrix_x))
-            ],
-            z_check_orders=[
-                [solver.Value(t_z[i][j]) for j in range(num_data)]
-                for i in range(len(matrix_z))
-            ],
-        )
-    if status == cp_model.INFEASIBLE:
-        logger.critical("No solution exists! (no timeout problem)")
-    elif status == cp_model.UNKNOWN:
-        logger.critical("No solution found within time limit (timeout).")
-    elif status == cp_model.MODEL_INVALID:
-        logger.critical("The model is invalid — check constraints/variables.")
-    else:
-        logger.error("Error: Unexpected solver status!")
-    return None
+    def _link_time_variables(self):
+        """Link one-hot access variables to integer time indices."""
+        for access, times in ((self._x_access, self._t_x), (self._z_access, self._t_z)):
+            for i, ops in enumerate(access):
+                for j, choices in enumerate(ops):
+                    self.model.Add(
+                        times[i][j]
+                        == sum((k + 1) * v for k, v in enumerate(choices)) - 1
+                    )
 
+    def _add_commutation_constraints(self):
+        """Enforce even parity of conflicting X/Z checks."""
+        for x_idx, x_row in enumerate(self.x_checks):
+            for z_idx, z_row in enumerate(self.z_checks):
+                common = [k for k, (x, z) in enumerate(zip(x_row, z_row)) if x and z]
+                if not common:
+                    continue
+                comps = []
+                for k in common:
+                    cmp_var = self.model.NewBoolVar(f"cmp_x{x_idx}_z{z_idx}_k{k}")
+                    self.model.Add(
+                        self._t_x[x_idx][k] < self._t_z[z_idx][k]
+                    ).OnlyEnforceIf(cmp_var)
+                    self.model.Add(
+                        self._t_x[x_idx][k] >= self._t_z[z_idx][k]
+                    ).OnlyEnforceIf(cmp_var.Not())
+                    comps.append(cmp_var)
+                parity = self.model.NewIntVar(
+                    0, len(common) // 2, f"even_x{x_idx}_z{z_idx}"
+                )
+                self.model.Add(sum(comps) == 2 * parity)
 
-def check_visitation(matrix_x, matrix_z, time_max) -> Optional[VisitationResult]:
-    """Check if the visitation constraints are satisfiable using CP-SAT."""
+    # ------------------------------------------------------------------
+    # Solving utilities
+    def solve(self, depth_limit: int, max_seconds: int) -> Optional[VisitationResult]:
+        """Build and solve the model with ``depth_limit`` within ``max_seconds``."""
+        logger.info(f"try solve the schedule within {max_seconds}s")
 
-    return _solve_visitation(matrix_x, matrix_z, time_max, 300)
+        self._build_model(depth_limit)
 
-
-def check_visitation_cp_sat(matrix_x, matrix_z, t_max) -> Optional[VisitationResult]:
-    """Check if a solution exists for the given ``t_max``."""
-
-    return _solve_visitation(matrix_x, matrix_z, t_max, 2 * 3600)
-
-
-def find_minimal_t_max(
-    matrix_x,
-    matrix_z,
-    initial_t_max: int = 1,
-    max_attempts: int = 20,
-    cp_sat: bool = False,
-) -> Optional[VisitationResult]:
-    """Find the minimal ``t_max`` that satisfies visitation constraints."""
-
-    t_max = initial_t_max
-    for _ in range(max_attempts):
-        logger.info(f"Attempting T_max = {t_max}...")
-        if cp_sat:
-            result = check_visitation_cp_sat(matrix_x, matrix_z, t_max)
-        else:
-            result = check_visitation(matrix_x, matrix_z, t_max)
-        if result:
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = max_seconds
+        status = solver.Solve(self.model)
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            logger.info(f"Perfect Solution for T_max = {self.depth_limit}:")
             return VisitationResult(
-                x_check_orders=result.x_check_orders,
-                z_check_orders=result.z_check_orders,
+                x_check_orders=[
+                    [solver.Value(d) for d in ancilla] for ancilla in self._t_x
+                ],
+                z_check_orders=[
+                    [solver.Value(d) for d in ancilla] for ancilla in self._t_z
+                ],
             )
-        t_max += 1
+        if status == cp_model.INFEASIBLE:
+            logger.critical("No solution exists! (no timeout problem)")
+        elif status == cp_model.UNKNOWN:
+            logger.critical("No solution found within time limit (timeout).")
+        elif status == cp_model.MODEL_INVALID:
+            logger.critical("The model is invalid — check constraints/variables.")
+        else:
+            logger.error("Error: Unexpected solver status!")
+        return None
 
-    return None
+    def find_min_depth(
+        self,
+        initial_depth: int = 1,
+        max_attempts: int = 20,
+        max_seconds: int = 300,
+    ) -> Optional[VisitationResult]:
+        """Search for the minimal depth limit yielding a valid visitation."""
+
+        for depth in range(initial_depth, max_attempts):
+            logger.info(f"Attempting T_max = {depth}")
+            result = self.solve(depth, max_seconds)
+            if result:
+                return result
+
+        return None
 
 
 def max_row_column_weight(matrix):

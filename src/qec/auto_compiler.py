@@ -18,15 +18,13 @@ from qldpc.codes import CSSCode
 
 from .scheduler import (
     CodeLayout,
+    ColoringModel,
     Qubit,
     ScheduleInfo,
-    bipartite_edge_coloring_heuristic,
-    convert_edge_coloring_schedule,
+    VisitationModel,
     convert_smt_schedule,
-    find_minimal_t_max,
     max_row_column_weight,
     naive_schedule,
-    parity_check_to_bipartite,
 )
 
 
@@ -59,9 +57,8 @@ class AutoCompiler:
         Whether to use the more thorough CP-SAT solver in SMT scheduling.
     """
 
-    def __init__(self, code: CSSCode, cp_sat: bool = False) -> None:
+    def __init__(self, code: CSSCode) -> None:
         self._code = code
-        self.cp_sat = cp_sat
 
         self._analyze_code()
 
@@ -72,7 +69,7 @@ class AutoCompiler:
         return self._code
 
     @code.setter
-    def _code(self, value: "CSSCode") -> None:
+    def code(self, value: "CSSCode") -> None:
         if isinstance(value, CSSCode):
             self._code = value
             self._invalidate_cache()
@@ -192,22 +189,18 @@ class AutoCompiler:
         )
 
     def compile_color(self) -> ScheduleInfo:
-        """Compile circuits using the bipartite edge coloring heuristic."""
-        graph_x = parity_check_to_bipartite(
-            self.hx_matrix,
+        """Compile circuits using a bipartite edge-coloring model."""
+        schedule_x = ColoringModel(
+            check_matrix=self.hx_matrix,
             ancilla_qubits=self.x_ancillas,
             data_qubits=self.data_qubits,
-        )
-        coloring_x = bipartite_edge_coloring_heuristic(graph_x)
-        schedule_x = convert_edge_coloring_schedule(coloring_x, stabilizer_type="X")
+        ).schedule(stabilizer_type="X")
 
-        graph_z = parity_check_to_bipartite(
-            self.hz_matrix,
+        schedule_z = ColoringModel(
+            check_matrix=self.hz_matrix,
             ancilla_qubits=self.z_ancillas,
             data_qubits=self.data_qubits,
-        )
-        coloring_z = bipartite_edge_coloring_heuristic(graph_z)
-        schedule_z = convert_edge_coloring_schedule(coloring_z, stabilizer_type="Z")
+        ).schedule(stabilizer_type="Z")
 
         schedule = schedule_x + schedule_z
         return ScheduleInfo(
@@ -224,25 +217,25 @@ class AutoCompiler:
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)
 
-    def compile_smt(self) -> ScheduleInfo:
+    def compile_smt(self, cp_sat: bool = False) -> ScheduleInfo:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
-        smt_result = find_minimal_t_max(
-            self.hx_matrix,
-            self.hz_matrix,
-            initial_t_max=self.tanner_graph_degree,
+        timeout = 2 * 3600 if cp_sat else 300
+        model = VisitationModel(self.hx_matrix, self.hz_matrix)
+        smt_result = model.find_min_depth(
+            initial_depth=self.tanner_graph_degree,
             max_attempts=max_attempts,
-            cp_sat=self.cp_sat,
+            max_seconds=timeout,
         )
         if not smt_result:
             return ScheduleInfo(full_schedule=[], x_schedule=[], z_schedule=[])
 
         return convert_smt_schedule(visit=smt_result, layout=self.layout)
 
-    def compile_all(self) -> CompilationResult:
+    def compile_all(self, cp_sat: bool = False) -> CompilationResult:
         """Run all scheduling strategies."""
         return CompilationResult(
             naive=self.compile_naive(),
             color=self.compile_color(),
-            smt=self.compile_smt(),
+            smt=self.compile_smt(cp_sat),
         )
