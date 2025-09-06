@@ -214,10 +214,10 @@ def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
 
 
 def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInfo:
-    def _build_time_schedule(time_matrix, ancillas, reverse: bool = False) -> Schedule:
-        schedule = Schedule([[] for _ in range(t_max + 1)])
-        for ancilla, times in zip(ancillas, time_matrix):
-            for idx, tick in enumerate(times):
+    def _build_time_schedule(visit_orders, ancillas, reverse: bool = False) -> Schedule:
+        schedule = Schedule([GateLayer([]) for _ in range(t_max + 1)])
+        for ancilla, order in zip(ancillas, visit_orders):
+            for idx, tick in enumerate(order):
                 if tick == -1:
                     continue
                 control, target = (
