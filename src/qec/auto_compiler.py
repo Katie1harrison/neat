@@ -16,7 +16,7 @@ import numpy as np
 from loguru import logger
 from qldpc.codes import CSSCode
 
-from .scheduler import (
+from qec.scheduler import (
     CodeLayout,
     ColoringModel,
     Qubit,

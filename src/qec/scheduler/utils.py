@@ -53,9 +53,11 @@ class GateLayer:
         return iter(self._gates)
 
     def append(self, gate: CNOTGate) -> None:
+        """add a cnot gate in this layer"""
         self._gates.append(gate)
 
     def extend(self, gates: Iterable[CNOTGate]) -> None:
+        """extend a gate layer in this layer"""
         self._gates.extend(gates)
 
     def __add__(self, other: "GateLayer") -> "GateLayer":
@@ -81,9 +83,14 @@ class GateLayer:
     def qubits(self) -> Set[Qubit]:
         """Return all qubits used in the layer."""
 
-        return set().union(*[gate.qubits for gate in self._gates]) if self._gates else set()
+        return (
+            set().union(*[gate.qubits for gate in self._gates])
+            if self._gates
+            else set()
+        )
 
     def to_qc(self, qc: QuantumCircuit) -> None:
+        """add gate to the quantum circuit qc"""
         for gate in self._gates:
             gate.to_qc(qc)
         qc.barrier()
@@ -97,6 +104,7 @@ class Schedule:
 
     @property
     def layers(self) -> List[GateLayer]:
+        """return the layers in this Schedule"""
         return self._layers
 
     def __getitem__(self, index: int) -> GateLayer:
@@ -112,9 +120,11 @@ class Schedule:
         return iter(self._layers)
 
     def append(self, layer: GateLayer) -> None:
+        """add this layer to this scheduler"""
         self._layers.append(layer)
 
     def extend(self, layers: Iterable[GateLayer]) -> None:
+        """extend this scheduler with a list of GateLayer or a scheduler"""
         self._layers.extend(layers)
 
     def __add__(self, other: "Schedule") -> "Schedule":
@@ -134,19 +144,27 @@ class Schedule:
         return self._layers == other._layers
 
     def combine(self, other: "Schedule") -> "Schedule":
+        """combine two layers followed same index rulers and return the new scheduler"""
         return Schedule([sx + sz for sx, sz in zip(self._layers, other.layers)])
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"Schedule({self._layers})"
 
     def flat(self) -> GateLayer:
+        """flat this scheduler to one gate layer"""
         return GateLayer(chain.from_iterable(self._layers))
 
     @property
     def qubits(self) -> Set[Qubit]:
-        return set().union(*[layer.qubits for layer in self._layers]) if self._layers else set()
+        """return all qubits used in this scheduler"""
+        return (
+            set().union(*[layer.qubits for layer in self._layers])
+            if self._layers
+            else set()
+        )
 
     def to_qc(self) -> QuantumCircuit:
+        """return a quantum circuit to represent this schedule"""
         qubits = self.qubits
         qc = QuantumCircuit(max(qubits) + 1) if qubits else QuantumCircuit(1)
         for layer in self._layers:
@@ -154,47 +172,32 @@ class Schedule:
         return qc
 
 
-# ---------------------------------------------------------------------------
-# Naive scheduling helpers
+@dataclass
+class CodeLayout:
+    """
+    the ancilla and data qubits list
+    """
+
+    x_ancillas: List[Qubit]
+    z_ancillas: List[Qubit]
+    data_qubits: List[Qubit]
 
 
-def _collect_cnot_ops(check_matrix, ancilla_qubits, data_qubits, reverse: bool = False) -> GateLayer:
-    ops = GateLayer()
-    for row, ancilla in zip(check_matrix, ancilla_qubits):
-        indices = np.where(row == 1)[0]
-        for idx in indices:
-            control, target = (
-                (data_qubits[idx], ancilla) if reverse else (ancilla, data_qubits[idx])
-            )
-            ops.append(CNOTGate(control, target))
-    return ops
+@dataclass
+class ScheduleInfo:
+    """
+    combine the x, z and full schedule, All schedule should contain this class
+    """
+
+    full_schedule: Schedule
+    x_schedule: Schedule
+    z_schedule: Schedule
 
 
-def _create_schedule(cnot_ops: GateLayer) -> Schedule:
-    schedule = Schedule()
-    remaining_ops = cnot_ops
-    while len(remaining_ops):
-        step_ops = GateLayer()
-        used_qubits: Set[Qubit] = set()
-        next_ops = GateLayer()
-        for gate in remaining_ops:
-            if gate.control not in used_qubits and gate.target not in used_qubits:
-                step_ops.append(gate)
-                used_qubits.update({gate.control, gate.target})
-            else:
-                next_ops.append(gate)
-        schedule.append(step_ops)
-        remaining_ops = next_ops
-    return schedule
-
-
-def naive_schedule(x_check_matrix, z_check_matrix, x_ancillas, z_ancillas, data_qubits) -> Tuple[Schedule, Schedule]:
-    """Naively schedule stabilizer measurements."""
-
-    cnot_ops_x = _collect_cnot_ops(x_check_matrix, x_ancillas, data_qubits)
-    schedule_x = _create_schedule(cnot_ops_x)
-
-    cnot_ops_z = _collect_cnot_ops(z_check_matrix, z_ancillas, data_qubits, reverse=True)
-    schedule_z = _create_schedule(cnot_ops_z)
-
-    return schedule_x, schedule_z
+def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
+    """return the max weight of the matrix"""
+    row_weights = np.sum(matrix, axis=1)
+    max_row_weight = int(np.max(row_weights))
+    col_weights = np.sum(matrix, axis=0)
+    max_col_weight = int(np.max(col_weights))
+    return max_row_weight, max_col_weight

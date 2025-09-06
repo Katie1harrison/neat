@@ -50,13 +50,11 @@ def test_convert_smt_schedule_and_weights() -> None:
     info = convert_smt_schedule(visit, layout)
 
     assert [
-        {(g.control, g.target) for g in layer}
-        for layer in info.x_schedule.layers
+        {(g.control, g.target) for g in layer} for layer in info.x_schedule.layers
     ] == [{(0, 1)}, {(0, 2)}]
     assert all(len(layer) == 0 for layer in info.z_schedule.layers)
     assert [
-        {(g.control, g.target) for g in layer}
-        for layer in info.full_schedule.layers
+        {(g.control, g.target) for g in layer} for layer in info.full_schedule.layers
     ] == [{(0, 1)}, {(0, 2)}]
 
     matrix = np.array([[1, 0, 1], [0, 1, 0]])

@@ -9,13 +9,18 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 
-from .core import CNOTGate, GateLayer, Qubit, Schedule
+from .utils import CNOTGate, GateLayer, Qubit, Schedule
 
 
 class ColoringModel:
     """Greedy edge-coloring model for scheduling CNOT interactions."""
 
-    def __init__(self, check_matrix: np.ndarray, ancilla_qubits: List[Qubit], data_qubits: List[Qubit]) -> None:
+    def __init__(
+        self,
+        check_matrix: np.ndarray,
+        ancilla_qubits: List[Qubit],
+        data_qubits: List[Qubit],
+    ) -> None:
         self.check_matrix = check_matrix
         self.ancilla_qubits = ancilla_qubits
         self.data_qubits = data_qubits
@@ -67,9 +72,11 @@ class ColoringModel:
         return coloring
 
     def schedule(self, stabilizer_type: str) -> Schedule:
+        """return schedule based on the coloring graph"""
         if stabilizer_type not in ("X", "Z"):
             raise ValueError(
-                f"Invalid stabilizer_type '{stabilizer_type}'. Supported types: 'Z', 'X'."
+                f"Invalid stabilizer_type '{stabilizer_type}'."
+                "Supported types: 'Z', 'X'."
             )
         orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[stabilizer_type]
         edges_by_color: Dict[int, GateLayer] = defaultdict(GateLayer)
@@ -79,10 +86,15 @@ class ColoringModel:
         return Schedule([gates for _, gates in sorted(edges_by_color.items())])
 
     def visualize(self) -> None:
+        """save biGraph with coloring and show"""
         if not self._coloring:
             raise ValueError("Call solve() before visualize()")
-        left_nodes = {n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 0}
-        right_nodes = {n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 1}
+        left_nodes = {
+            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 0
+        }
+        right_nodes = {
+            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 1
+        }
         pos: Dict[Qubit, tuple[int, int]] = {}
         for idx, node in enumerate(left_nodes):
             pos[node] = (idx, 5)

@@ -1,80 +1,28 @@
+"""
+the SAT model to solve the grid problem
+"""
+
 from __future__ import annotations
 
 import json
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
 import matplotlib.pyplot as plt
+import z3
+from loguru import logger
 from matplotlib import cm
 from matplotlib.patches import FancyArrowPatch
-from loguru import logger
-import z3
 
-from .geometry import DirectedEdge, DirectedLine, Node, Num
-from .predicates import EdgePairPredicate, NoStrictCrossing, ParallelAnyDir, ParallelSameDir
+from .geometry import Bounds, DirectedEdge, DirectedLine, EdgeSet, Node
+from .predicates import (
+    EdgePairPredicate,
+    NoStrictCrossing,
+)
 
 # -------------------------- Configuration & DTOs --------------------------
-
-
-@dataclass()
-class Bounds:
-    """Inclusive bounds for placing nodes on the grid."""
-
-    xmax: int
-    ymax: int
-    xmin: int = field(default=0)
-    ymin: int = field(default=0)
-
-    def inc(self) -> None:
-        """Expand the upper bounds by one in both directions."""
-        self.xmax += 1
-        self.ymax += 1
-
-    def dec(self) -> None:
-        """Shrink the upper bounds by one in both directions.
-
-        Raises:
-            ValueError: if the bounds would become invalid (xmax<=xmin or
-            ymax<=ymin).
-        """
-
-        self.xmax -= 1
-        self.ymax -= 1
-
-        if self.xmax <= self.xmin:
-            raise ValueError(
-                f"xmax should bigger than xmin,"
-                f"currently xmax:{self.xmax}, xmin:{self.xmin}"
-            )
-
-        if self.ymax <= self.ymin:
-            raise ValueError(
-                f"ymax should bigger than ymin,"
-                f"currently ymax:{self.xmax}, ymin:{self.xmin}"
-            )
-
-    def size(self) -> int:
-        """Return the total number of integer grid points in the bounds."""
-        return (self.xmax - self.xmin) * (self.ymax - self.ymin)
-
-    def copy(self):
-        """deep copy to avoid shared state"""
-        return deepcopy(self)
-
-    @classmethod
-    def from_dict(cls, data) -> "Bounds":
-        """
-        Create a bounds from a dictionary, filling in defaults
-        for missing fields.
-        """
-        return cls(
-            xmin=data.get("xmin", 0),
-            xmax=data.get("xmax", 0),
-            ymin=data.get("ymin", 0),
-            ymax=data.get("ymax", 0),
-        )
 
 
 @dataclass()
@@ -107,63 +55,6 @@ class ModelConfig:
             include_zero_length_edges=data.get("include_zero_length_edges", False),
             unordered_pairs=data.get("unordered_pairs", True),
         )
-
-
-@dataclass()
-class EdgeSet:
-    """Named collection of edges that share the same pairwise predicate."""
-
-    name: Union[str, int]
-    edges: List[DirectedEdge]
-
-    def __post_init__(self) -> None:
-        """Ensure no duplicate edges are present."""
-        self._normalize()
-
-        assert len(self.edges) == len(set(self.edges))
-
-    def _normalize(self):
-        """Normalize to tuples of Node and drop exact duplicates (order-preserving)."""
-        # Ensure we have a concrete list
-        if not isinstance(self.edges, list):
-            self.edges = list(self.edges)
-
-        normalized: list[DirectedEdge] = []
-        seen: set[DirectedEdge] = set()
-
-        for e in self.edges:
-            # Accept either a pair-like (u, v) or an object supporting e[0], e[1]
-            try:
-                u_raw, v_raw = e  # unpack pair
-            except Exception as exc:
-                raise TypeError(
-                    f"Each edge must be a 2-tuple/list like (u, v); got {e!r}"
-                ) from exc
-
-            # Wrap into Node if needed
-            u = u_raw if isinstance(u_raw, Node) else Node(u_raw)
-            v = v_raw if isinstance(v_raw, Node) else Node(v_raw)
-
-            tup = (u, v)  # make hashable
-            if tup not in seen:
-                seen.add(tup)
-                normalized.append(tup)
-
-        self.edges = normalized
-
-    def copy(self):
-        """deep copy to avoid shared state"""
-        return deepcopy(self)
-
-    @property
-    def nodes(self) -> set[Node]:
-        """Return all nodes in this edge set."""
-        return {node for edge in self.edges for node in edge}
-
-    @property
-    def len(self) -> int:
-        """return the length of edges"""
-        return len(self.edges)
 
 
 class GridEdgeSMT:
@@ -805,3 +696,6 @@ class GridSolution:
 
             ax.set_title(f"GridSolution Visualization of {edge_set.name}")
             # save figure
+            save_path = folder_path / f"move_{i}.png"
+            fig.savefig(save_path, dpi=150, bbox_inches="tight")
+            fig.close()

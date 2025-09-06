@@ -3,27 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import List, Optional
 
-import numpy as np
 from loguru import logger
 from ortools.sat.python import cp_model
 
-from .core import CNOTGate, GateLayer, Qubit, Schedule
-
-
-@dataclass
-class CodeLayout:
-    x_ancillas: List[Qubit]
-    z_ancillas: List[Qubit]
-    data_qubits: List[Qubit]
-
-
-@dataclass
-class ScheduleInfo:
-    full_schedule: Schedule
-    x_schedule: Schedule
-    z_schedule: Schedule
+from .utils import CNOTGate, CodeLayout, GateLayer, Schedule, ScheduleInfo
 
 
 @dataclass
@@ -205,15 +190,12 @@ class VisitationModel:
         return None
 
 
-def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
-    row_weights = np.sum(matrix, axis=1)
-    max_row_weight = int(np.max(row_weights))
-    col_weights = np.sum(matrix, axis=0)
-    max_col_weight = int(np.max(col_weights))
-    return max_row_weight, max_col_weight
-
-
 def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInfo:
+    """
+    convert the smt model result VisitationResult
+    to ScheduleInfo for code layout
+    """
+
     def _build_time_schedule(visit_orders, ancillas, reverse: bool = False) -> Schedule:
         schedule = Schedule([GateLayer([]) for _ in range(t_max + 1)])
         for ancilla, order in zip(ancillas, visit_orders):
@@ -221,7 +203,9 @@ def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> Schedul
                 if tick == -1:
                     continue
                 control, target = (
-                    (layout.data_qubits[idx], ancilla) if reverse else (ancilla, layout.data_qubits[idx])
+                    (layout.data_qubits[idx], ancilla)
+                    if reverse
+                    else (ancilla, layout.data_qubits[idx])
                 )
                 schedule[tick].append(CNOTGate(control, target))
         return schedule
@@ -231,7 +215,11 @@ def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> Schedul
     t_max = max(max_time_x, max_time_z)
 
     schedule_x = _build_time_schedule(visit.x_check_orders, layout.x_ancillas)
-    schedule_z = _build_time_schedule(visit.z_check_orders, layout.z_ancillas, reverse=True)
+    schedule_z = _build_time_schedule(
+        visit.z_check_orders, layout.z_ancillas, reverse=True
+    )
 
     schedule = schedule_x.combine(schedule_z)
-    return ScheduleInfo(full_schedule=schedule, x_schedule=schedule_x, z_schedule=schedule_z)
+    return ScheduleInfo(
+        full_schedule=schedule, x_schedule=schedule_x, z_schedule=schedule_z
+    )
