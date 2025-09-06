@@ -12,7 +12,6 @@ dependencies = [
     "qiskit>=2.1.2",
     "qldpc>=0.2.0",
     "sympy>=1.14.0",
-    "z3-solver>=4.15.3.0",
 ]
 
 [build-system]

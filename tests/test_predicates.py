@@ -1,6 +1,6 @@
 """Unit tests for grid edge predicates."""
 
-from qec.grid_edge_smt import (
+from qec.grid import (
     DirectedLine,
     NoStrictCrossing,
     ParallelAnyDir,

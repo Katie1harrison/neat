@@ -1,13 +1,8 @@
-"""
-the predicate functions to support check two edges
-"""
-
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Union
 
-import z3
+from ortools.sat.python import cp_model
 
 from .geometry import DirectedLine
 
@@ -22,33 +17,37 @@ class EdgePairPredicate(ABC):
         self.edge2 = edge2
 
     @abstractmethod
-    def to_z3(self) -> z3.BoolRef:
-        """Return a symbolic constraint encoding the predicate."""
+    def add_constraints(self, model: cp_model.CpModel, bound: int) -> None:
+        """Add CP-SAT constraints enforcing the predicate."""
 
     @abstractmethod
     def to_bool(self) -> bool:
         """Evaluate the predicate on concrete integer coordinates."""
 
-    def check(self) -> Union[bool, z3.BoolRef]:
-        """Dispatch to ``to_bool`` or ``to_z3`` depending on edge types."""
-
-        if self.edge1.is_int and self.edge2.is_int:
-            return self.to_bool()
-        if self.edge1.is_int != self.edge2.is_int:
-            raise TypeError("edge 1 and edge 2 should have same type to describe node")
-        return self.to_z3()
+    def check(self) -> bool:
+        """Evaluate the predicate when coordinates are concrete integers."""
+        return self.to_bool()
 
 
 class ParallelAnyDir(EdgePairPredicate):
     """Edges are parallel (same or opposite direction)."""
 
-    def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        nz1 = z3.Or(dux != 0, duy != 0)
-        nz2 = z3.Or(dvx != 0, dvy != 0)
-        return z3.And(cross == 0, nz1, nz2)
+    def add_constraints(self, model: cp_model.CpModel, bound: int) -> None:
+        max_delta = bound
+        prod_bound = max_delta * max_delta
+        dx1 = model.NewIntVar(-max_delta, max_delta, "dx1")
+        dy1 = model.NewIntVar(-max_delta, max_delta, "dy1")
+        dx2 = model.NewIntVar(-max_delta, max_delta, "dx2")
+        dy2 = model.NewIntVar(-max_delta, max_delta, "dy2")
+        model.Add(dx1 == self.edge1.dx)
+        model.Add(dy1 == self.edge1.dy)
+        model.Add(dx2 == self.edge2.dx)
+        model.Add(dy2 == self.edge2.dy)
+        c1 = model.NewIntVar(-prod_bound, prod_bound, "c1")
+        c2 = model.NewIntVar(-prod_bound, prod_bound, "c2")
+        model.AddMultiplicationEquality(c1, [dx1, dy2])
+        model.AddMultiplicationEquality(c2, [dy1, dx2])
+        model.Add(c1 == c2)
 
     def to_bool(self) -> bool:
         dux, duy = self.edge1.dx, self.edge1.dy
@@ -59,17 +58,26 @@ class ParallelAnyDir(EdgePairPredicate):
         return (cross == 0) and nz1 and nz2
 
 
-class ParallelSameDir(EdgePairPredicate):
+class ParallelSameDir(ParallelAnyDir):
     """Edges are parallel and oriented in the same direction (dot > 0)."""
 
-    def to_z3(self) -> z3.BoolRef:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        dot = dux * dvx + duy * dvy
-        nz1 = z3.Or(dux != 0, duy != 0)
-        nz2 = z3.Or(dvx != 0, dvy != 0)
-        return z3.And(cross == 0, dot > 0, nz1, nz2)
+    def add_constraints(self, model: cp_model.CpModel, bound: int) -> None:
+        super().add_constraints(model, bound)
+        max_delta = bound
+        prod_bound = max_delta * max_delta
+        dx1 = model.NewIntVar(-max_delta, max_delta, "dx1_s")
+        dy1 = model.NewIntVar(-max_delta, max_delta, "dy1_s")
+        dx2 = model.NewIntVar(-max_delta, max_delta, "dx2_s")
+        dy2 = model.NewIntVar(-max_delta, max_delta, "dy2_s")
+        model.Add(dx1 == self.edge1.dx)
+        model.Add(dy1 == self.edge1.dy)
+        model.Add(dx2 == self.edge2.dx)
+        model.Add(dy2 == self.edge2.dy)
+        p1 = model.NewIntVar(-prod_bound, prod_bound, "p1")
+        p2 = model.NewIntVar(-prod_bound, prod_bound, "p2")
+        model.AddMultiplicationEquality(p1, [dx1, dx2])
+        model.AddMultiplicationEquality(p2, [dy1, dy2])
+        model.Add(p1 + p2 > 0)
 
     def to_bool(self) -> bool:
         dux, duy = self.edge1.dx, self.edge1.dy
@@ -84,7 +92,7 @@ class ParallelSameDir(EdgePairPredicate):
 class NoStrictCrossing(EdgePairPredicate):
     """Forbid strict crossings by comparing endpoint ordering along axes."""
 
-    def to_z3(self) -> z3.BoolRef:
+    def add_constraints(self, model: cp_model.CpModel, bound: int) -> None:
         a0, a1, a2, a3 = (
             self.edge1.x_start,
             self.edge1.x_end,
@@ -97,16 +105,24 @@ class NoStrictCrossing(EdgePairPredicate):
             self.edge2.y_start,
             self.edge2.y_end,
         )
-        return z3.And(
-            z3.Not(z3.And(a0 == b0, a1 != b1)),
-            z3.Not(z3.And(a1 == b1, a0 != b0)),
-            z3.Not(z3.And(a0 < b0, a1 >= b1)),
-            z3.Not(z3.And(a0 > b0, a1 <= b1)),
-            z3.Not(z3.And(a2 == b2, a3 != b3)),
-            z3.Not(z3.And(a3 == b3, a2 != b2)),
-            z3.Not(z3.And(a2 < b2, a3 >= b3)),
-            z3.Not(z3.And(a2 > b2, a3 <= b3)),
-        )
+
+        def no_combo(c1_true, c1_false, c2_true, c2_false):
+            b1v = model.NewBoolVar("c1")
+            b2v = model.NewBoolVar("c2")
+            model.Add(c1_true).OnlyEnforceIf(b1v)
+            model.Add(c1_false).OnlyEnforceIf(b1v.Not())
+            model.Add(c2_true).OnlyEnforceIf(b2v)
+            model.Add(c2_false).OnlyEnforceIf(b2v.Not())
+            model.AddBoolOr([b1v.Not(), b2v.Not()])
+
+        no_combo(a0 == b0, a0 != b0, a1 != b1, a1 == b1)
+        no_combo(a1 == b1, a1 != b1, a0 != b0, a0 == b0)
+        no_combo(a0 < b0, a0 >= b0, a1 >= b1, a1 < b1)
+        no_combo(a0 > b0, a0 <= b0, a1 <= b1, a1 > b1)
+        no_combo(a2 == b2, a2 != b2, a3 != b3, a3 == b3)
+        no_combo(a3 == b3, a3 != b3, a2 != b2, a2 == b2)
+        no_combo(a2 < b2, a2 >= b2, a3 >= b3, a3 < b3)
+        no_combo(a2 > b2, a2 <= b2, a3 <= b3, a3 > b3)
 
     def to_bool(self) -> bool:
         def check(a0, a1, b0, b1):

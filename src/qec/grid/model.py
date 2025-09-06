@@ -1,5 +1,5 @@
 """
-the SAT model to solve the grid problem
+the SAT model to solve the grid problem using OR-Tools CP-SAT
 """
 
 from __future__ import annotations
@@ -8,19 +8,16 @@ import json
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
+from typing import Dict, Iterator, List, Optional, Sequence, Tuple, Type, Union
 
 import matplotlib.pyplot as plt
-import z3
 from loguru import logger
 from matplotlib import cm
 from matplotlib.patches import FancyArrowPatch
+from ortools.sat.python import cp_model
 
 from .geometry import Bounds, DirectedEdge, DirectedLine, EdgeSet, Node
-from .predicates import (
-    EdgePairPredicate,
-    NoStrictCrossing,
-)
+from .predicates import EdgePairPredicate
 
 # -------------------------- Configuration & DTOs --------------------------
 
@@ -58,14 +55,7 @@ class ModelConfig:
 
 
 class GridEdgeSMT:
-    """SMT model operating on a collection of directed edges.
-
-    Nodes live on integer coordinates.  Edges are partitioned into named sets and
-    a single :class:`EdgePairPredicate` instance is applied to every pair of edges
-    within a set.  Optionally, nodes can be grouped into ``collapsible_groups``
-    allowing members of the same group to coincide while remaining distinct from
-    nodes in other groups.
-    """  # pylint: disable=too-many-instance-attributes
+    """CP-SAT model operating on a collection of directed edges."""
 
     def __init__(
         self,
@@ -78,15 +68,8 @@ class GridEdgeSMT:
         self.edge_sets = edge_sets
 
         self.predicate = predicate
-        self.groups = self._validate_and_freeze_groups(collapsible_groups or [])
+        self.groups = collapsible_groups or []
         self.cfg = config or ModelConfig()
-
-        logger.debug(
-            f"Initializing GridEdgeSMT with {len(self.edge_sets)} edge sets "
-            f"and {len(self.nodes)} nodes"
-        )
-        if self.groups:
-            logger.debug(f"Collapsible groups: {self.groups}")
 
         self._solution: Optional[GridSolution] = None
         self.last_solution: Optional[GridSolution] = None
@@ -107,25 +90,11 @@ class GridEdgeSMT:
             for group in self.groups:
                 collapsible_list.extend(group)
 
-            # the node num in the grid should bigger
-            # than the nodes number in this sat problem
             if self.cfg.bounds.size() <= nodes_num - len(set(collapsible_list)):
                 logger.debug(
                     f"Bounds {self.cfg.bounds} too small for {nodes_num} nodes"
                 )
                 return False
-
-        if self.predicate == NoStrictCrossing:
-            for es in self.edge_sets:
-                for n, m in es.edges:
-                    # in some predicate function, the reverse edge is disallowed,
-                    # e.g. NoStrictCrossing
-                    if (m, n) in es.edges:
-                        logger.debug(
-                            f"Edge ({n}, {m}) has illegal reverse "
-                            f"({m}, {n}) in set {es.name}"
-                        )
-                        return False
 
         return True
 
@@ -133,14 +102,19 @@ class GridEdgeSMT:
         """Create all solver variables and install global constraints."""
         logger.info(f"begin solve, config:\n{self.cfg}")
 
-        logger.debug(f"Applying constraints for {self.nodes} nodes")
-        logger.debug(f"Edge sets: {self.edge_sets}")
-        self.solver = z3.Solver()
+        b = self.cfg.bounds
+        if b is None:
+            raise ValueError("Bounds must be provided for CP-SAT model")
+
+        self.model = cp_model.CpModel()
         self.coords = {
-            node: (z3.Int(f"x_{node}"), z3.Int(f"y_{node}")) for node in self.nodes
+            node: (
+                self.model.NewIntVar(b.xmin, b.xmax, f"x_{node}"),
+                self.model.NewIntVar(b.ymin, b.ymax, f"y_{node}"),
+            )
+            for node in self.nodes
         }
 
-        self._install_bounds()
         self._install_distinctness()
         self._install_edge_pair_constraints()
 
@@ -154,10 +128,6 @@ class GridEdgeSMT:
             f"Removed edge {removed} from edge set '{self.edge_sets[-1].name}'"
         )
         if len(self.edge_sets[-1].edges) == 0:
-            logger.debug(
-                f"Edge set '{self.edge_sets[-1].name}'"
-                f"empty after removal; deleting set"
-            )
             self.edge_sets.pop()
 
     def edge_sets_split(self) -> list[EdgeSet]:
@@ -170,69 +140,56 @@ class GridEdgeSMT:
         if not self.edge_sets:
             return []
 
-        # 1) pick the largest by number of edges (first max if tie)
         max_len = max(es.len for es in self.edge_sets)
         idx_max = max(i for i, es in enumerate(self.edge_sets) if es.len == max_len)
         target = self.edge_sets[idx_max]
         n = target.len
 
         if n < 2:
-            # cannot split meaningfully
             raise ValueError(
                 f"EdgeSet '{target.name}' has fewer than 2 edges (n={n}); cannot split."
             )
 
-        # 2) split edges (preserve order). For odd n, second set gets the extra edge.
         mid = n // 2
         left_edges = target.edges[:mid]
         right_edges = target.edges[mid:]
 
-        # 3) create two new EdgeSets with derived names
         left_name = f"{target.name}+"
         right_name = f"{target.name}-"
 
         left_set = EdgeSet(name=left_name, edges=deepcopy(left_edges))
         right_set = EdgeSet(name=right_name, edges=deepcopy(right_edges))
 
-        # 4) build new edge_sets list (replace the target with the two new ones)
         new_sets: List[EdgeSet] = deepcopy(self.edge_sets)
-        # remove the old one at idx_max and insert the two new
         new_sets.pop(idx_max)
-        # keep stable ordering: insert right then left so left ends up before right
         new_sets.insert(idx_max, right_set)
         new_sets.insert(idx_max, left_set)
 
         return new_sets
 
     @property
-    def solution(self) -> Optional[GridSolution]:
+    def solution(self) -> Optional["GridSolution"]:
         """Return the most recent :class:`GridSolution`, if any."""
         return self._solution
 
     def solve(self, timeout_ms: Optional[int] = None) -> bool:
-        """
-        Run the solver once. Returns True on SAT and caches a GridSolution.
-        On UNSAT/UNKNOWN returns False
-        """
+        """Run the solver once. Returns True on SAT and caches a GridSolution."""
 
         if not self._quick_check():
             logger.critical("unSAT problem check by quick check")
             return False
 
+        solver = cp_model.CpSolver()
         if timeout_ms is not None:
-            logger.debug(f"Setting solver timeout to {timeout_ms} ms")
-            self.solver.set(timeout=timeout_ms)
+            solver.parameters.max_time_in_seconds = timeout_ms / 1000
 
-        logger.debug("Invoking solver.check()")
-        status = self.solver.check()
-        logger.debug(f"Solver finished with status: {status}")
+        status = solver.Solve(self.model)
 
-        if status == z3.sat:
-            m = self.solver.model()
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             coords = {
                 node: (
-                    m.evaluate(self.coords[node][0], model_completion=True).as_long(),
-                    m.evaluate(self.coords[node][1], model_completion=True).as_long(),
+                    solver.Value(self.coords[node][0]),
+                    solver.Value(self.coords[node][1]),
                 )
                 for node in self.nodes
             }
@@ -245,13 +202,6 @@ class GridEdgeSMT:
             self.last_solution = self._solution
             return True
 
-        if status == z3.unknown:
-            # e.g., timeout or non-linear arithmetic fallback
-            logger.critical("a timeout solve")
-            self._solution = None
-            return False
-
-        logger.warning("Solver returned UNSAT")
         self._solution = None
         return False
 
@@ -260,101 +210,50 @@ class GridEdgeSMT:
     ) -> None:
         """Pin a given node to a fixed coordinate to break symmetries."""
         if pin_node in self.nodes:
-            self.solver.add(
-                self.coords[pin_node][0] == x_val, self.coords[pin_node][1] == y_val
-            )
-            logger.debug(f"Pinned node {pin_node} to ({x_val}, {y_val})")
+            self.model.Add(self.coords[pin_node][0] == x_val)
+            self.model.Add(self.coords[pin_node][1] == y_val)
         else:
             logger.error(f"pin node:{pin_node} is not in nodes:{self.nodes}")
 
     def block_current_model(self) -> None:
-        """
-        Add a blocking clause to enumerate multiple solutions.
-        """
-        m = self.solver.model()
-        equalities = []
+        """Add a blocking clause to enumerate multiple solutions."""
+        if not self.solution:
+            return
+        terms = []
         for node in self.nodes:
-            equalities.append(
-                z3.And(
-                    self.coords[node][0] == m[self.coords[node][0]],
-                    self.coords[node][1] == m[self.coords[node][1]],
-                )
-            )
-        # Block the entire coordinate assignment
-        self.solver.add(z3.Not(z3.And(*equalities)))
-        logger.debug("Blocked current model to search for a new solution")
+            x_var, y_var = self.coords[node]
+            x_val, y_val = self.solution.coords[node]
+            bx = self.model.NewBoolVar(f"bx_{node}")
+            by = self.model.NewBoolVar(f"by_{node}")
+            self.model.Add(x_var != x_val).OnlyEnforceIf(bx)
+            self.model.Add(x_var == x_val).OnlyEnforceIf(bx.Not())
+            self.model.Add(y_var != y_val).OnlyEnforceIf(by)
+            self.model.Add(y_var == y_val).OnlyEnforceIf(by.Not())
+            terms.extend([bx, by])
+        self.model.AddBoolOr(terms)
 
     # ----- internals -----
-    def _validate_and_freeze_groups(
-        self,
-        groups: Sequence[Sequence[int]],
-    ) -> Sequence[Sequence[int]]:
-        seen: Dict[Node, int] = {}
-        frozen: List[List[int]] = []
-        for gid, g in enumerate(groups):
-            sorted_g = sorted(set(g))
-            if not sorted_g:
-                continue
-            for u in sorted_g:
-                if u in seen:
-                    raise ValueError(
-                        f"Node {u} appears in multiple collapsible groups "
-                        f"({seen[u]} and {gid})."
-                    )
-                if u not in self.nodes:
-                    self.nodes.append(u)
-                    logger.info(
-                        f"node {u} is in collapsible groups," f"but not in edge sets"
-                    )
-                seen[u] = gid
-            frozen.append(sorted_g)
-        return frozen
-
-    def _install_bounds(self) -> None:
-        """Add bounding box constraints for each node coordinate."""
-
-        if not self.cfg.bounds:
-            logger.critical("this model is unbound")
-            return
-        b = self.cfg.bounds
-        logger.debug(f"Applying bounds {b}")
-        for node in self.nodes:
-            logger.debug(f"Adding bounds for node {node}")
-            self.solver.add(
-                self.coords[node][0] >= b.xmin,
-                self.coords[node][0] < b.xmax,
-                self.coords[node][1] >= b.ymin,
-                self.coords[node][1] < b.ymax,
-            )
-
     def _install_distinctness(self) -> None:
         """Ensure nodes from different groups occupy distinct coordinates."""
 
-        logger.debug(
-            f"Installing distinctness constraints across {len(self.nodes)} nodes"
-        )
-        # Build quick map: node -> group id or -1
         gid = {node: -1 for node in self.nodes}
         for i, group in enumerate(self.groups):
             for node in group:
                 gid[node] = i
-        logger.debug(f"Group mapping: {gid}")
 
         for i, node_i in enumerate(self.nodes):
             for node_j in self.nodes[i + 1 :]:
                 same_group = gid[node_i] != -1 and gid[node_i] == gid[node_j]
                 if not same_group:
-                    logger.debug(
-                        f"Adding distinctness constraint between {node_i} and {node_j}"
-                    )
-                    # Enforce distinct coordinates for nodes across groups / ungrouped
-                    self.solver.add(
-                        z3.Or(
-                            self.coords[node_i][0] != self.coords[node_j][0],
-                            self.coords[node_i][1] != self.coords[node_j][1],
-                        )
-                    )
-                # else: permissive — may coincide or differ; no constraint
+                    xi, yi = self.coords[node_i]
+                    xj, yj = self.coords[node_j]
+                    bx = self.model.NewBoolVar(f"dx_{node_i}_{node_j}")
+                    by = self.model.NewBoolVar(f"dy_{node_i}_{node_j}")
+                    self.model.Add(xi != xj).OnlyEnforceIf(bx)
+                    self.model.Add(xi == xj).OnlyEnforceIf(bx.Not())
+                    self.model.Add(yi != yj).OnlyEnforceIf(by)
+                    self.model.Add(yi == yj).OnlyEnforceIf(by.Not())
+                    self.model.AddBoolOr([bx, by])
 
     def _iter_edge_pairs(
         self, edges: Sequence[DirectedEdge]
@@ -379,20 +278,13 @@ class GridEdgeSMT:
                     if i != j:
                         yield work[i], work[j]
 
-    def _is_zero_length(self, u: Node, v: Node) -> z3.BoolRef:
-        """Return a constraint enforcing zero-length for edge ``(u, v)``."""
-
-        return z3.And(
-            self.coords[u][0] == self.coords[v][0],
-            self.coords[u][1] == self.coords[v][1],
-        )
-
     def _install_edge_pair_constraints(self) -> None:
         """Apply pairwise predicates to all edges within each set."""
 
-        logger.debug("Installing edge pair constraints")
+        b = self.cfg.bounds
+        assert b is not None
+        max_delta = max(b.xmax - b.xmin - 1, b.ymax - b.ymin - 1)
         for es in self.edge_sets:
-            logger.debug(f"Processing edge set {es.name} with {len(es.edges)} edges")
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
                 edge1 = DirectedLine.from_nodes(
                     start=self.coords[u1], end=self.coords[v1]
@@ -400,37 +292,25 @@ class GridEdgeSMT:
                 edge2 = DirectedLine.from_nodes(
                     start=self.coords[u2], end=self.coords[v2]
                 )  # u2->v2
-                pred = self.predicate(edge1=edge1, edge2=edge2).check()
-                if self.cfg.include_zero_length_edges:
-                    # Always enforce predicate (even if an edge collapses to a point)
-                    self.solver.add(pred)
-                else:
-                    # Gate out pairs involving a zero-length edge
-                    self.solver.add(
-                        z3.Implies(
-                            z3.And(
-                                z3.Not(self._is_zero_length(u1, v1)),
-                                z3.Not(self._is_zero_length(u2, v2)),
-                            ),
-                            pred,
-                        )
-                    )
+                self.predicate(edge1=edge1, edge2=edge2).add_constraints(
+                    self.model, max_delta
+                )
 
 
 class GridSolution:
     """
-    Result of a successful SMT solve: mapping of node -> (x,y) coordinates,
+    Result of a successful solve: mapping of node -> (x,y) coordinates,
     plus the minimal context needed to self-verify.
     """
 
     def __init__(
         self,
-        coords: map[Node, Tuple[int, int]],
+        coords: Dict[Node, Tuple[int, int]],
         edge_sets: Sequence[EdgeSet],
         collapsible_groups: Optional[Sequence[Sequence[Node]]] = None,
         config: Optional[ModelConfig] = None,
     ) -> None:
-        self.coords: map[Node, Tuple[int, int]] = coords
+        self.coords: Dict[Node, Tuple[int, int]] = coords
         self.nodes = list(self.coords.keys())
 
         self.nodes_num: int = len(self.coords.keys())
@@ -440,77 +320,37 @@ class GridSolution:
             for g in (collapsible_groups or [])
             if g and len(set(g)) > 0
         )
-        self.cfg: ModelConfig = config or ModelConfig()
-
-        if not self.cfg.bounds:
-            labels = [pos[0] for pos in self.coords.values()]
-            labels.extend([pos[1] for pos in self.coords.values()])
-            xy_min = min(labels)
-            xy_max = max(labels)
-            self.cfg.bounds = Bounds(
-                xmax=xy_max + 1, ymax=xy_max + 1, xmin=xy_min, ymin=xy_min
-            )
-
-        # Build node -> group id map (-1 if not in any group)
-        gid: Dict[Node, int] = {}
+        self.cfg = config or ModelConfig()
+        self._gid: Dict[Node, int] = {node: -1 for node in self.nodes}
         for i, group in enumerate(self.groups):
             for node in group:
-                if node in gid:
-                    raise ValueError(
-                        f"Node {node} appears in multiple collapsible groups."
-                    )
-                logger.debug(f"{node} have id:{i}")
-                gid[node] = i
-        for node in self.nodes:
-            if not gid.get(node) and gid.get(node) != 0:
-                gid[node] = -1
-
-        self._gid = gid
-
-        logger.debug(f"Group mapping: {self._gid}")
+                self._gid[node] = i
 
     def to_json(self, path: Union[str, Path]) -> None:
-        """Export this solution to a JSON file."""
-        data: dict[str, Any] = {
-            "coords": {str(node): list(pos) for node, pos in self.coords.items()},
-            "edge_sets": [
-                {
-                    "name": str(es.name),
-                    "edges": list[es],
-                }
-                for es in self.edge_sets
-            ],
-            "collapsible_groups": [list(group) for group in self.groups],
-            "config": asdict(self.cfg) if self.cfg else None,
+        """Serialize the solution to JSON."""
+        data = {
+            "coords": {node: list(coord) for node, coord in self.coords.items()},
+            "edge_sets": [asdict(es) for es in self.edge_sets],
+            "collapsible_groups": self.groups,
+            "config": asdict(self.cfg),
         }
-
-        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+        Path(path).write_text(json.dumps(data, indent=2))
 
     @classmethod
-    def from_json(cls, path: str | Path) -> "GridSolution":
-        """Load a solution from a JSON file."""
-        raw = json.loads(Path(path).read_text(encoding="utf-8"))
-
-        coords = {Node(node): tuple(pos) for node, pos in raw["coords"].items()}
-
-        edge_sets = [
-            EdgeSet(
-                name=es["name"],
-                edges=[(Node(u), Node(v)) for u, v in es.get("edges")],
-            )
-            for es in raw["edge_sets"]
-        ]
-
-        groups = [[Node(u) for u in group] for group in raw["collapsible_groups"]]
-
-        config = (
-            ModelConfig.from_dict(raw["config"]) if raw["config"] else ModelConfig()
+    def from_json(cls, path: Union[str, Path]) -> "GridSolution":
+        """Load a GridSolution from JSON."""
+        data = json.loads(Path(path).read_text())
+        cfg = ModelConfig.from_dict(data.get("config", {}))
+        edge_sets = [EdgeSet(**es) for es in data["edge_sets"]]
+        coords = {int(k): tuple(v) for k, v in data["coords"].items()}
+        return cls(
+            coords=coords,
+            edge_sets=edge_sets,
+            collapsible_groups=data.get("collapsible_groups"),
+            config=cfg,
         )
 
-        return cls(coords, edge_sets, collapsible_groups=groups, config=config)
-
-    # --- helpers ---
-
+    # --- verification utilities ---
     def _in_bounds(self, x: int, y: int) -> bool:
         if not self.cfg.bounds:
             return True
@@ -518,17 +358,13 @@ class GridSolution:
         return (b.xmin <= x < b.xmax) and (b.ymin <= y < b.ymax)
 
     def _different_or_same_allowed(self, node1: Node, node2: Node) -> bool:
-        """Return True iff (i,j) respects the 'distinct
-        except within same group' rule."""
         xi, yi = self.coords[node1]
         xj, yj = self.coords[node2]
         same_group = self._gid.get(node1) != -1 and (
             self._gid.get(node1) == self._gid.get(node2)
         )
         if same_group:
-            # allowed to coincide OR differ
             return True
-        # across groups / ungrouped => must differ
         return (xi != xj) or (yi != yj)
 
     def _edge_zero_length(self, u: int, v: int) -> bool:
@@ -537,8 +373,6 @@ class GridSolution:
         return (xu == xv) and (yu == yv)
 
     def _iter_edge_pairs(self, edges: Sequence[Tuple[Node, Node]]):
-        """Yield directed edge pairs per config (unordered vs ordered),
-        filtering explicit loops if requested."""
         work: List[Tuple[int, int]] = []
         if self.cfg.ignore_loops:
             work = [(u, v) for (u, v) in edges if u != v]
@@ -565,61 +399,31 @@ class GridSolution:
     # --- public API ---
 
     def verify(self, predicate: Type[EdgePairPredicate]) -> bool:
-        """
-        Verify that all constraints are satisfied:
-          - bounds (if provided),
-          - 'distinct except within same collapsible group',
-          - universal pairwise predicate within each edge set,
-            applied even when pairs share endpoints or coincide geometrically,
-            with loop/zero-length handling following config.
-        `predicate` can be an EdgePairPredicate instance or a callable
-        with signature (xu,yu,xv,yv, xa,ya,xb,yb) -> bool.
-        """
+        """Verify that all constraints are satisfied."""
         logger.info(f"Verifying solution for {self.nodes_num} nodes")
-        logger.debug(f"Using configuration: {self.cfg}")
-        logger.debug(f"nodes group: {self.groups}")
-        logger.debug(f"nodes group id: {self._gid}")
-        # 1) bounds
         for node, (x, y) in self.coords.items():
             if not self._in_bounds(x, y):
                 logger.error(f"node {node} out of bound, here it is in {(x, y)}")
                 return False
 
-        # 2) distinctness except within same group
         for i, node_i in enumerate(self.nodes[:-1]):
             for node_j in self.nodes[i + 1 :]:
                 if not self._different_or_same_allowed(node_i, node_j):
-                    logger.error(f"{node_i} and {node_j} wrong")
-                    logger.error(
-                        f"{node_i} is in group {self._gid[node_i]}, "
-                        f"while {node_j} is in group {self._gid[node_j]}"
-                    )
                     return False
 
-        # 3) edge-set pairwise predicate
-        # Evaluate predicate on ints for each required pair
         for es in self.edge_sets:
-            logger.debug(f"Verifying edge set {es.name} with {len(es.edges)} edges")
             if not self._verify_edge(es.edges):
-                logger.error(f"Edge set {es.name} contains unknown nodes")
                 return False
 
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
-                logger.info(f"test {(u1, v1)} and {(u2, v2)}")
-                # loop / zero-length policy
                 if not self.cfg.include_zero_length_edges:
                     if self._edge_zero_length(u1, v1) or self._edge_zero_length(u2, v2):
                         continue
-                # Fetch coordinates
                 e1 = DirectedLine.from_nodes(start=self.coords[u1], end=self.coords[v1])
                 e2 = DirectedLine.from_nodes(start=self.coords[u2], end=self.coords[v2])
 
                 if not predicate(e1, e2).check():
-                    logger.error(f"{e1} and {e2} wrong")
                     return False
-        logger.info(
-            f"all constraints have been verified under {len(self.edge_sets)} layers"
-        )
         return True
 
     def __str__(self) -> str:
@@ -637,65 +441,36 @@ class GridSolution:
         _, ax = plt.subplots()
 
         margin = 0.5
-        # Compute bounds with margin
-        ax.set_xlim(self.cfg.bounds.xmin - margin, self.cfg.bounds.xmax + margin)
-        ax.set_ylim(self.cfg.bounds.ymin - margin, self.cfg.bounds.ymax + margin)
+        xs = [self.coords[n][0] for n in show_nodes]
+        ys = [self.coords[n][1] for n in show_nodes]
+        xmin, xmax = min(xs) - margin, max(xs) + margin
+        ymin, ymax = min(ys) - margin, max(ys) + margin
+        ax.set_xlim(xmin, xmax)
+        ax.set_ylim(ymin, ymax)
 
-        # colors
-        special_fill = "#76a9c0"  # light blue
-        special_edge = "#02537B"  # navy
-        normal_fill = "#fb8500"  # strong orange
-        normal_edge = "#AB3434"  # dark red-brown
+        cmap = cm.get_cmap("tab20")
+        colors = {node: cmap(i % 20) for i, node in enumerate(show_nodes)}
+        for node in show_nodes:
+            x, y = self.coords[node]
+            ax.scatter(x, y, color=colors[node], zorder=3)
+            ax.text(x, y, str(node), color="black", ha="right", va="bottom")
 
-        draw_group = set()
-        # Draw nodes
-        for node, (x, y) in self.coords.items():
-            if self._gid[node] != -1:
-                ax.scatter(
-                    x, y, c=special_fill, s=100, zorder=2, edgecolor=special_edge
-                )
-                draw_group.add(self._gid[node])
-            else:
-                ax.scatter(x, y, c=normal_fill, s=100, zorder=2, edgecolors=normal_edge)
+        for es in self.edge_sets:
+            for u, v in es.edges:
+                if u in show_nodes and v in show_nodes:
+                    start = self.coords[u]
+                    end = self.coords[v]
+                    arrow = FancyArrowPatch(
+                        posA=start,
+                        posB=end,
+                        arrowstyle="->",
+                        color="grey",
+                        mutation_scale=15,
+                        zorder=2,
+                    )
+                    ax.add_patch(arrow)
 
-            if node in show_nodes:
-                ax.text(x + 0.1, y + 0.1, str(node), ha="left", va="bottom", fontsize=9)
-
-        # ax.set_aspect("equal", adjustable="box")
-        ax.set_title("GridSolution Visualization")
-
-        if path:
+        if path is not None:
             plt.savefig(path)
-        return ax, plt
-
-    def visualize_move(self, folder_path: Path) -> None:
-        """
-        Visualize movements for each edge set and save as separate figures.
-        """
-        # make sure output folder exists
-        folder_path.mkdir(parents=True, exist_ok=True)
-
-        for i, edge_set in enumerate(self.edge_sets):
-            ax, fig = self.visualize_static(show_nodes=edge_set.nodes)
-
-            # draw edges
-            for idx, (u, v) in enumerate(edge_set.edges):
-                x1, y1 = self.coords[u]
-                x2, y2 = self.coords[v]
-                arrow = FancyArrowPatch(
-                    (x1, y1),
-                    (x2, y2),
-                    arrowstyle="-|>",
-                    # color= "#008000",
-                    color=cm.get_cmap("tab10")(idx % 10),
-                    linewidth=1.2,
-                    alpha=0.7,
-                    mutation_scale=12,  # arrow head size
-                )
-                ax.add_patch(arrow)
-
-            ax.set_title(f"GridSolution Visualization of {edge_set.name}")
-            # save figure
-            save_path = folder_path / f"move_{i}.png"
-            fig.savefig(save_path, dpi=150, bbox_inches="tight")
-            fig.close()
+        else:
+            plt.show()

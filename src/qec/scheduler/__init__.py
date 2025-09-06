@@ -1,4 +1,8 @@
-"""Scheduling utilities for stabilizer measurement circuits."""
+"""
+Scheduling utilities for stabilizer measurement circuits.
+
+origin author: Kai Zhang
+"""
 
 from .coloring import ColoringModel
 from .naive import naive_schedule

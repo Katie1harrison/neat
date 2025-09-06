@@ -9,10 +9,10 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import List, Tuple, Union
 
-import z3
+from ortools.sat.python import cp_model
 
 Node = int
-Num = Union[int, z3.ArithRef]
+Num = Union[int, cp_model.IntVar]
 DirectedEdge = Tuple[Node, Node]
 
 
@@ -20,8 +20,8 @@ DirectedEdge = Tuple[Node, Node]
 class DirectedLine:
     """A directed line segment from ``(x_start, y_start)`` to ``(x_end, y_end)``.
 
-    Coordinates may be plain ``int`` values or symbolic ``z3`` expressions, but
-    all four coordinates must share the same type.
+    Coordinates may be plain ``int`` values or symbolic OR-Tools ``IntVar``
+    expressions, but all four coordinates must share the same type.
     """
 
     x_start: Num
@@ -33,10 +33,10 @@ class DirectedLine:
     def __post_init__(self) -> None:  # pragma: no cover - simple validation
         values = [self.x_start, self.x_end, self.y_start, self.y_end]
         is_ints = all(isinstance(v, int) for v in values)
-        is_z3 = all(isinstance(v, z3.ArithRef) for v in values)
-        if not (is_ints or is_z3):
+        is_cp = all(isinstance(v, cp_model.IntVar) for v in values)
+        if not (is_ints or is_cp):
             raise TypeError(
-                "All DirectedLine fields must be the same type (int or z3.ArithRef)."
+                "All DirectedLine fields must be the same type (int or IntVar)."
             )
         object.__setattr__(self, "is_int", is_ints)
 
