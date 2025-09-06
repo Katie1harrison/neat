@@ -72,7 +72,7 @@ class ColoringModel:
                 f"Invalid stabilizer_type '{stabilizer_type}'. Supported types: 'Z', 'X'."
             )
         orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[stabilizer_type]
-        edges_by_color: Dict[int, GateLayer] = defaultdict(list)
+        edges_by_color: Dict[int, GateLayer] = defaultdict(GateLayer)
         for edge, color in self._coloring.items():
             ctrl, tgt = orient(edge)
             edges_by_color[color].append(CNOTGate(ctrl, tgt))
