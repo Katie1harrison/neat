@@ -50,23 +50,23 @@ class AtomVisitationModel(VisitationModel):
         self._x_visit_locs = [
             [
                 (
-                    self.model.NewIntVar(b.xmin, b.xmax, f"ancilla_x_{a}_{t}_x"),
-                    self.model.NewIntVar(b.ymin, b.ymax, f"ancilla_x_{a}_{t}_y"),
+                    self.model.NewIntVar(b.xmin, b.xmax, f"ancilla_x_{x_ancilla}_{t}_x"),
+                    self.model.NewIntVar(b.ymin, b.ymax, f"ancilla_x_{x_ancilla}_{t}_y"),
                 )
                 for t in range(self.depth_limit)
             ]
-            for a in range(len(self.x_checks))
+            for x_ancilla in range(len(self.x_checks))
         ]
 
         self._z_visit_locs = [
             [
                 (
-                    self.model.NewIntVar(b.xmin, b.xmax, f"ancilla_z_{a}_{t}_x"),
-                    self.model.NewIntVar(b.ymin, b.ymax, f"ancilla_z_{a}_{t}_y"),
+                    self.model.NewIntVar(b.xmin, b.xmax, f"ancilla_z_{z_ancilla}_{t}_x"),
+                    self.model.NewIntVar(b.ymin, b.ymax, f"ancilla_z_{z_ancilla}_{t}_y"),
                 )
                 for t in range(self.depth_limit)
             ]
-            for a in range(len(self.z_checks))
+            for z_ancilla in range(len(self.z_checks))
         ]
 
     def _build_model(self, depth_limit: int) -> None:
@@ -206,11 +206,11 @@ class AtomVisitationModel(VisitationModel):
                     for loc in self._qubit_locs
                 ],
                 x_visit_locations=[
-                    [[(solver.value(loc[0]), solver.value(loc[1]))] for loc in pic]
+                    [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
                     for pic in self._x_visit_locs
                 ],
                 z_visit_locations=[
-                    [[(solver.value(loc[0]), solver.value(loc[1]))] for loc in pic]
+                    [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
                     for pic in self._z_visit_locs
                 ],
             )
