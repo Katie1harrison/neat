@@ -19,6 +19,11 @@ if __name__ == "__main__":
         qecc.matrix_x, qecc.matrix_z, Bounds(5, 5), NoStrictCrossing
     )
 
-    res = m.solve(4, 10)
-    if res:
-        print(res)
+    timeout = 7200
+    d = 10
+    res = m.solve(d, timeout)
+    while not res:
+        print(f"unsat for d={d}")
+        logger.info(f"unsat for d={d}")
+        d = d + 1
+        res = m.solve(d, timeout)

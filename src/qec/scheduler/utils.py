@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import chain
-from typing import Iterable, Iterator, List, Optional, Set, Tuple
+from typing import Iterable, Iterator, List, Optional, Tuple
 
 import numpy as np
+import stim
 from qiskit import QuantumCircuit
 
 Qubit = int
@@ -23,10 +24,10 @@ class CNOTGate:
         assert self.control != self.target
 
     @property
-    def qubits(self) -> Set[Qubit]:
+    def qubits(self) -> list[Qubit]:
         """Return all qubits used in the gate."""
 
-        return {self.control, self.target}
+        return [self.control, self.target]
 
     def to_qc(self, qc: QuantumCircuit) -> None:
         """Add this gate to a :class:`qiskit.QuantumCircuit`."""
@@ -80,14 +81,16 @@ class GateLayer:
         return f"GateLayer({self._gates})"
 
     @property
-    def qubits(self) -> Set[Qubit]:
+    def qubits(self) -> List[Qubit]:
         """Return all qubits used in the layer."""
 
-        return (
-            set().union(*[gate.qubits for gate in self._gates])
-            if self._gates
-            else set()
+        qubits = list(chain.from_iterable(gate.qubits for gate in self._gates))
+        unique_qubits = set(qubits)
+        assert len(unique_qubits) == 2 * len(self._gates), (
+            f"Expected {2 * len(self._gates)} unique qubits, "
+            f"but got {len(unique_qubits)}"
         )
+        return qubits
 
     def to_qc(self, qc: QuantumCircuit) -> None:
         """add gate to the quantum circuit qc"""
@@ -155,13 +158,11 @@ class Schedule:
         return GateLayer(chain.from_iterable(self._layers))
 
     @property
-    def qubits(self) -> Set[Qubit]:
+    def qubits(self) -> list[Qubit]:
         """return all qubits used in this scheduler"""
-        return (
-            set().union(*[layer.qubits for layer in self._layers])
-            if self._layers
-            else set()
-        )
+        qubits = list(chain.from_iterable(layer.qubits for layer in self._layers))
+        unique_qubits = list(set(qubits))
+        return unique_qubits
 
     def to_qc(self) -> QuantumCircuit:
         """return a quantum circuit to represent this schedule"""
@@ -170,6 +171,56 @@ class Schedule:
         for layer in self._layers:
             layer.to_qc(qc)
         return qc
+
+    def to_stim(self, code_layout: CodeLayout, p: float) -> stim.Circuit:
+        """Return a :class:`stim.Circuit` representing this schedule."""
+        assert len(code_layout.all_qubits) == len(self.qubits)
+
+        # initial circuit
+        circuit = stim.Circuit()
+        circuit.append("R", code_layout.all_qubits)
+        circuit.append("X_ERROR", code_layout.data_qubits, p)
+        circuit.append("TICK")
+
+        # x ancilla
+        circuit.append("H", code_layout.x_ancillas)
+        circuit.append("TICK")
+
+        # gate
+        for layer in self._layers:
+            qubits = set(self.qubits)
+            layer_qubits = layer.qubits
+
+            circuit.append("CX", layer_qubits)
+            circuit.append("DEPOLARIZE2", layer_qubits, p)
+
+            qubits.difference_update(set(layer_qubits))
+            circuit.append("DEPOLARIZE1", sorted(qubits), p)
+
+            circuit.append("TICK")
+
+        # x ancilla
+        circuit.append("H", code_layout.x_ancillas)
+        circuit.append("TICK")
+
+        circuit.append("X_ERROR", code_layout.ancillas, p)
+        circuit.append("MR", code_layout.ancillas)
+        circuit.append("X_ERROR", code_layout.ancillas, p)
+
+        # detector
+        # detector_shift = 0
+        # z_detector_flag = 0
+        # for i in code_layout.ancillas[::-1]:
+        #     detector_shift -= 1
+        #     if i in code_layout.z_ancillas:
+        #         local_index = code_layout.num_x_ancilla
+        # - 1 - i % code_layout.num_x_ancilla
+        #         circuit.append(
+        #             "DETECTOR",
+        #             [stim.target_rec(detector_shift)],
+        #             [z_detector_flag, local_index, 0],
+        # )
+        return circuit
 
 
 @dataclass
@@ -181,6 +232,28 @@ class CodeLayout:
     x_ancillas: List[Qubit]
     z_ancillas: List[Qubit]
     data_qubits: List[Qubit]
+
+    def __post_init__(self):
+        """check if qubits list overleaped"""
+        assert (
+            len(self.x_ancillas) + len(self.z_ancillas) + len(self.data_qubits)
+        ) == len(set(self.all_qubits))
+
+    @property
+    def all_qubits(self) -> List[Qubit]:
+        return self.x_ancillas + self.z_ancillas + self.data_qubits
+
+    @property
+    def ancillas(self) -> List[Qubit]:
+        return self.x_ancillas + self.z_ancillas
+
+    @property
+    def num_x_ancilla(self):
+        return len(self.x_ancillas)
+
+    @property
+    def num_z_ancilla(self):
+        return len(self.z_ancillas)
 
 
 @dataclass

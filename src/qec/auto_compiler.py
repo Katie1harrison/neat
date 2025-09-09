@@ -13,6 +13,8 @@ from functools import cached_property
 from typing import List
 
 import numpy as np
+from beliefmatching import detector_error_model_to_check_matrices
+from ldpc.bplsd_decoder import BpLsdDecoder
 from loguru import logger
 from qldpc.codes import CSSCode
 
@@ -42,6 +44,12 @@ class CompilationResult:
         color_schedule_flat = self.color.full_schedule.flat()
         smt_schedule_flat = self.smt.full_schedule.flat()
         return naive_schedule_flat == color_schedule_flat == smt_schedule_flat
+
+
+@dataclass(frozen=True)
+class DecoderConfig:
+    shots: int = 1000
+    error_prob: float = 0.0001
 
 
 class AutoCompiler:
@@ -239,3 +247,54 @@ class AutoCompiler:
             color=self.compile_color(),
             smt=self.compile_smt(cp_sat),
         )
+
+    def decoder(
+        self, scheduler_method: str = "compile_naive", decoder_cfg: DecoderConfig = None
+    ):
+        if scheduler_method not in ["compile_naive", "compile_color", "compile_smt"]:
+            raise ValueError(f"unsupported method: {scheduler_method}")
+
+        if not decoder_cfg:
+            decoder_cfg = DecoderConfig()
+
+        schedulers: ScheduleInfo = getattr(self, scheduler_method)()
+        circuit = schedulers.full_schedule.to_stim(
+            code_layout=self.layout, p=decoder_cfg.error_prob
+        )
+        sampler = circuit.compile_detector_sampler()
+
+        model = circuit.detector_error_model()
+
+        matrices = detector_error_model_to_check_matrices(
+            model, allow_undecomposed_hyperedges=True
+        )
+
+        syndrome_matrix, actual_observables = sampler.sample(
+            shots=decoder_cfg.shots, separate_observables=True
+        )
+
+        bplsd = BpLsdDecoder(
+            matrices.check_matrix,
+            channel_probs=matrices.priors,
+            max_iter=20,
+            lsd_order=14,
+            bp_method="product_sum",
+            lsd_method="lsd_cs",
+            schedule="serial",
+        )
+        successful_decodes = 0
+        successful_decodes_logical = 0
+        for i in range(decoder_cfg.shots):
+            corr = bplsd.decode(syndrome_matrix[i])
+            if (
+                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
+            ).all():
+                successful_decodes += 1
+
+            # new method to calculate the logical accuracy
+            successful_decodes_logical += (
+                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
+            ).sum()
+        return (
+            (decoder_cfg.shots) * self.code.dimension - successful_decodes_logical
+        ) / ((decoder_cfg.shots) * self.code.dimension)
