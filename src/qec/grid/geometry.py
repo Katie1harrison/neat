@@ -96,9 +96,18 @@ class Bounds:
                 f"currently ymax:{self.xmax}, ymin:{self.xmin}"
             )
 
+    @property
+    def row_width(self):
+        return self.ymax - self.ymin + 1
+
+    @property
+    def col_height(self):
+        return self.xmax - self.xmin + 1
+
+    @property
     def size(self) -> int:
         """Return the total number of integer grid points in the bounds."""
-        return (self.xmax - self.xmin) * (self.ymax - self.ymin)
+        return self.col_height * self.row_width
 
     def copy(self):
         """deep copy to avoid shared state"""
