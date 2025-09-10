@@ -22,6 +22,6 @@ if __name__ == "__main__":
 
     compiler = AutoCompiler(qecc)
 
-    error_rate = compiler.decoder("compile_naive")
-
-    print(error_rate)
+    wer, ler = compiler.decoder("compile_naive")
+    print("WER:", wer)
+    print("LER:", ler)

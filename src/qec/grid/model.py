@@ -90,7 +90,11 @@ class GridEdgeSMT:
             for group in self.groups:
                 collapsible_list.extend(group)
 
-            if self.cfg.bounds.size() <= nodes_num - len(set(collapsible_list)):
+            # `Bounds.size` is a property giving the total number of grid points.
+            # In earlier versions this was a method, but now it is accessed
+            # without calling.  Using parentheses here triggers a ``TypeError``
+            # during the quick sanity check in the tests.
+            if self.cfg.bounds.size <= nodes_num - len(set(collapsible_list)):
                 logger.debug(
                     f"Bounds {self.cfg.bounds} too small for {nodes_num} nodes"
                 )

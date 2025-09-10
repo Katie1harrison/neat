@@ -207,19 +207,14 @@ class Schedule:
         circuit.append("MR", code_layout.ancillas)
         circuit.append("X_ERROR", code_layout.ancillas, p)
 
-        # detector
-        # detector_shift = 0
-        # z_detector_flag = 0
-        # for i in code_layout.ancillas[::-1]:
-        #     detector_shift -= 1
-        #     if i in code_layout.z_ancillas:
-        #         local_index = code_layout.num_x_ancilla
-        # - 1 - i % code_layout.num_x_ancilla
-        #         circuit.append(
-        #             "DETECTOR",
-        #             [stim.target_rec(detector_shift)],
-        #             [z_detector_flag, local_index, 0],
-        # )
+        # Record syndromes as detection events.  Each ancilla measurement
+        # corresponds to a stabilizer whose ideal outcome is ``0``.  We create
+        # a detector for every measured ancilla referencing its measurement
+        # record.  The most recently measured qubit has record index ``-1`` and
+        # we iterate in reverse order to match Stim's indexing convention.
+        for offset in range(len(code_layout.ancillas)):
+            circuit.append("DETECTOR", [stim.target_rec(-1 - offset)])
+
         return circuit
 
 

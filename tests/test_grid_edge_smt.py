@@ -39,7 +39,9 @@ def test_bounds_inc_dec() -> None:
     """Bounds.inc/dec should adjust limits and validate size."""
 
     b = Bounds(xmax=3, ymax=3)
-    assert b.size() == 9
+    # ``Bounds`` uses inclusive coordinates; with bounds [0,3] x [0,3]
+    # the grid contains 4x4=16 points.
+    assert b.size == 16
     b.inc()
     assert (b.xmax, b.ymax) == (4, 4)
     b.dec()

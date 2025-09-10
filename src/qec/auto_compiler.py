@@ -286,15 +286,17 @@ class AutoCompiler:
         successful_decodes_logical = 0
         for i in range(decoder_cfg.shots):
             corr = bplsd.decode(syndrome_matrix[i])
-            if (
-                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
-            ).all():
+            # Check if all logical observables are satisfied for this shot
+            is_correct = (matrices.observables_matrix @ corr) % 2 == actual_observables[
+                i
+            ]
+            if is_correct.all():
                 successful_decodes += 1
+            successful_decodes_logical += is_correct.sum()
 
-            # new method to calculate the logical accuracy
-            successful_decodes_logical += (
-                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
-            ).sum()
-        return (
+        wer = (decoder_cfg.shots - successful_decodes) / decoder_cfg.shots
+        ler = (
             (decoder_cfg.shots) * self.code.dimension - successful_decodes_logical
         ) / ((decoder_cfg.shots) * self.code.dimension)
+
+        return wer, ler
