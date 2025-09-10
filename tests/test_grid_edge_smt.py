@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import z3
+from ortools.sat.python import cp_model
 
-from qec.grid_edge_smt import (
+from qec.grid import (
     Bounds,
     DirectedLine,
     EdgeSet,
@@ -19,7 +19,11 @@ def test_directed_line_type_consistency() -> None:
 
     line = DirectedLine(0, 1, 0, 1)
     assert line.is_int is True
-    x0, x1, y0, y1 = (z3.Int("x0"), z3.Int("x1"), z3.Int("y0"), z3.Int("y1"))
+    m = cp_model.CpModel()
+    x0 = m.NewIntVar(0, 10, "x0")
+    x1 = m.NewIntVar(0, 10, "x1")
+    y0 = m.NewIntVar(0, 10, "y0")
+    y1 = m.NewIntVar(0, 10, "y1")
     line2 = DirectedLine(x0, x1, y0, y1)
     assert line2.is_int is False
 

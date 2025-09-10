@@ -6,12 +6,7 @@ from loguru import logger
 from qldpc import codes
 
 from qec.auto_compiler import AutoCompiler
-from qec.grid_edge_smt import (
-    EdgeSet,
-    GridEdgeSMT,
-    ModelConfig,
-    NoStrictCrossing,
-)
+from qec.grid import Bounds, EdgeSet, GridEdgeSMT, ModelConfig, NoStrictCrossing
 
 # from sympy import symbols
 
@@ -26,7 +21,7 @@ if __name__ == "__main__":
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
-    compiler = AutoCompiler(qecc, cp_sat=True)
+    compiler = AutoCompiler(qecc)
     scheduleInfo = compiler.compile_naive()
     logger.info(f"schedule:\n{scheduleInfo}")
     schedule = [
@@ -81,7 +76,7 @@ if __name__ == "__main__":
     edge_sets = [EdgeSet(i, edges=edges) for i, edges in edge_sets.items()]
 
     cfg = ModelConfig(
-        bounds=None,
+        bounds=Bounds(10, 10),
         ignore_loops=True,  # drop (u,u) edges
         include_zero_length_edges=False,
         # do not enforce predicate if an edge collapses to a point
