@@ -48,6 +48,10 @@ class GateLayer:
     def __init__(self, gates: Optional[List[CNOTGate]] = None) -> None:
         self._gates: List[CNOTGate] = list(gates) if gates is not None else []
 
+    @property
+    def gates(self):
+        return self._gates
+
     def __getitem__(self, index: int) -> CNOTGate:
         return self._gates[index]
 
