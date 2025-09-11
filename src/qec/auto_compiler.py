@@ -13,11 +13,10 @@ from functools import cached_property
 from typing import List
 
 import numpy as np
-from beliefmatching import detector_error_model_to_check_matrices
-from ldpc.bplsd_decoder import BpLsdDecoder
 from loguru import logger
 from qldpc.codes import CSSCode
 
+from qec.decoder import NoiseSimulator, SimulatorConfig
 from qec.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -46,12 +45,6 @@ class CompilationResult:
         return naive_schedule_flat == color_schedule_flat == smt_schedule_flat
 
 
-@dataclass(frozen=True)
-class DecoderConfig:
-    shots: int = 1000
-    error_prob: float = 0.0001
-
-
 class AutoCompiler:
     """Utility to generate stabilizer measurement schedules.
 
@@ -67,6 +60,7 @@ class AutoCompiler:
 
     def __init__(self, code: CSSCode) -> None:
         self._code = code
+        self.simulator = NoiseSimulator(self.layout, self.code.get_logical_ops())
 
         self._analyze_code()
 
@@ -249,54 +243,17 @@ class AutoCompiler:
         )
 
     def decoder(
-        self, scheduler_method: str = "compile_naive", decoder_cfg: DecoderConfig = None
+        self,
+        scheduler_method: str = "compile_naive",
+        decoder_cfg: SimulatorConfig = None,
     ):
         if scheduler_method not in ["compile_naive", "compile_color", "compile_smt"]:
             raise ValueError(f"unsupported method: {scheduler_method}")
 
         if not decoder_cfg:
-            decoder_cfg = DecoderConfig()
+            decoder_cfg = SimulatorConfig()
 
         schedulers: ScheduleInfo = getattr(self, scheduler_method)()
-        circuit = schedulers.full_schedule.to_stim(
-            code_layout=self.layout, p=decoder_cfg.error_prob
-        )
-        sampler = circuit.compile_detector_sampler()
 
-        model = circuit.detector_error_model()
-
-        matrices = detector_error_model_to_check_matrices(
-            model, allow_undecomposed_hyperedges=True
-        )
-
-        syndrome_matrix, actual_observables = sampler.sample(
-            shots=decoder_cfg.shots, separate_observables=True
-        )
-
-        bplsd = BpLsdDecoder(
-            matrices.check_matrix,
-            channel_probs=matrices.priors,
-            max_iter=20,
-            lsd_order=14,
-            bp_method="product_sum",
-            lsd_method="lsd_cs",
-            schedule="serial",
-        )
-        successful_decodes = 0
-        successful_decodes_logical = 0
-        for i in range(decoder_cfg.shots):
-            corr = bplsd.decode(syndrome_matrix[i])
-            # Check if all logical observables are satisfied for this shot
-            is_correct = (matrices.observables_matrix @ corr) % 2 == actual_observables[
-                i
-            ]
-            if is_correct.all():
-                successful_decodes += 1
-            successful_decodes_logical += is_correct.sum()
-
-        wer = (decoder_cfg.shots - successful_decodes) / decoder_cfg.shots
-        ler = (
-            (decoder_cfg.shots) * self.code.dimension - successful_decodes_logical
-        ) / ((decoder_cfg.shots) * self.code.dimension)
-
-        return wer, ler
+        self.simulator.cfg = decoder_cfg
+        return self.simulator.simulate(schedule=schedulers.full_schedule)

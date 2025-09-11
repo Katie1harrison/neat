@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from itertools import chain
 from typing import Iterable, Iterator, List, Optional, Tuple
 
 import numpy as np
-import stim
 from qiskit import QuantumCircuit
 
 Qubit = int
@@ -23,7 +23,7 @@ class CNOTGate:
     def __post_init__(self) -> None:
         assert self.control != self.target
 
-    @property
+    @cached_property
     def qubits(self) -> list[Qubit]:
         """Return all qubits used in the gate."""
 
@@ -33,6 +33,13 @@ class CNOTGate:
         """Add this gate to a :class:`qiskit.QuantumCircuit`."""
 
         qc.cx(control_qubit=self.control, target_qubit=self.target)
+
+    def related_qubits(self, qubit: Qubit) -> Optional[Qubit | None]:
+        if qubit == self.control:
+            return self.target
+        if qubit == self.target:
+            return self.control
+        return None
 
 
 class GateLayer:
@@ -97,6 +104,18 @@ class GateLayer:
         for gate in self._gates:
             gate.to_qc(qc)
         qc.barrier()
+
+    def related_qubits(self, qubit: Qubit) -> Optional[list[qubits]]:
+        related: List[qubit] = []
+        for gate in self._gates:
+            r = gate.related_qubits(qubit)
+            if r:
+                related.append(r)
+
+        assert (
+            len(related) <= 1
+        ), f"qubit {qubit} in {self} too much times. now: {related}"
+        return related
 
 
 class Schedule:
@@ -172,53 +191,18 @@ class Schedule:
             layer.to_qc(qc)
         return qc
 
-    def to_stim(self, code_layout: CodeLayout, p: float) -> stim.Circuit:
-        """Return a :class:`stim.Circuit` representing this schedule."""
-        assert len(code_layout.all_qubits) == len(self.qubits)
-
-        # initial circuit
-        circuit = stim.Circuit()
-        circuit.append("R", code_layout.all_qubits)
-        circuit.append("X_ERROR", code_layout.data_qubits, p)
-        circuit.append("TICK")
-
-        # x ancilla
-        circuit.append("H", code_layout.x_ancillas)
-        circuit.append("TICK")
-
-        # gate
+    def related_qubits(self, qubit: Qubit) -> Optional[list[qubits]]:
+        related: List[qubit] = []
         for layer in self._layers:
-            qubits = set(self.qubits)
-            layer_qubits = layer.qubits
+            r = layer.related_qubits(qubit)
+            if r:
+                related.extend(r)
 
-            circuit.append("CX", layer_qubits)
-            circuit.append("DEPOLARIZE2", layer_qubits, p)
-
-            qubits.difference_update(set(layer_qubits))
-            circuit.append("DEPOLARIZE1", sorted(qubits), p)
-
-            circuit.append("TICK")
-
-        # x ancilla
-        circuit.append("H", code_layout.x_ancillas)
-        circuit.append("TICK")
-
-        circuit.append("X_ERROR", code_layout.ancillas, p)
-        circuit.append("MR", code_layout.ancillas)
-        circuit.append("X_ERROR", code_layout.ancillas, p)
-
-        # Record syndromes as detection events.  Each ancilla measurement
-        # corresponds to a stabilizer whose ideal outcome is ``0``.  We create
-        # a detector for every measured ancilla referencing its measurement
-        # record.  The most recently measured qubit has record index ``-1`` and
-        # we iterate in reverse order to match Stim's indexing convention.
-        for offset in range(len(code_layout.ancillas)):
-            circuit.append("DETECTOR", [stim.target_rec(-1 - offset)])
-
-        return circuit
+        assert len(r) == len(set(r))
+        return related
 
 
-@dataclass
+@dataclass(frozen=True)
 class CodeLayout:
     """
     the ancilla and data qubits list
@@ -234,21 +218,33 @@ class CodeLayout:
             len(self.x_ancillas) + len(self.z_ancillas) + len(self.data_qubits)
         ) == len(set(self.all_qubits))
 
-    @property
+    @cached_property
     def all_qubits(self) -> List[Qubit]:
         return self.x_ancillas + self.z_ancillas + self.data_qubits
 
-    @property
+    @cached_property
     def ancillas(self) -> List[Qubit]:
         return self.x_ancillas + self.z_ancillas
 
-    @property
-    def num_x_ancilla(self):
+    @cached_property
+    def num_x_ancilla(self) -> int:
         return len(self.x_ancillas)
 
-    @property
-    def num_z_ancilla(self):
+    @cached_property
+    def num_z_ancilla(self) -> int:
         return len(self.z_ancillas)
+
+    @cached_property
+    def num_data(self) -> int:
+        return len(self.data_qubits)
+
+    @cached_property
+    def num_ancilla(self) -> int:
+        return self.num_x_ancilla + self.num_z_ancilla
+
+    @cached_property
+    def num_qubits(self) -> int:
+        return self.num_ancilla + self.num_data
 
 
 @dataclass
