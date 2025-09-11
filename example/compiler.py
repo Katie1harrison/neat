@@ -43,6 +43,13 @@ if __name__ == "__main__":
 
     # compare whether the same
     if result.check():
-        print("All schedules contain the same elements (ignoring order).")
+        compiler.verify_compile(result.naive)
+        compiler.verify_compile(result.color)
+        compiler.verify_compile(result.smt)
+
+        print(
+            "All schedules contain the same elements (ignoring order)."
+            "And the schedule have been verified"
+        )
     else:
         print("Schedules are different.")

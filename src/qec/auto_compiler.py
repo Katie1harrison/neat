@@ -13,7 +13,8 @@ from functools import cached_property
 from typing import List
 
 import numpy as np
-from loguru import logger
+
+# from loguru import logger
 from qldpc.codes import CSSCode
 
 from qec.decoder import NoiseSimulator, SimulatorConfig
@@ -21,6 +22,7 @@ from qec.scheduler import (
     CodeLayout,
     ColoringModel,
     Qubit,
+    Schedule,
     ScheduleInfo,
     VisitationModel,
     convert_smt_schedule,
@@ -60,39 +62,13 @@ class AutoCompiler:
 
     def __init__(self, code: CSSCode) -> None:
         self._code = code
-        self.simulator = NoiseSimulator(self.layout, self.code.get_logical_ops())
-
-        self._analyze_code()
+        self._simulator = NoiseSimulator(self.layout, self.code.get_logical_ops())
 
     # -- Code property with invalidation -------------------------------------
     @property
     def code(self) -> "CSSCode":
         """return the CSSCode in this compiler"""
         return self._code
-
-    @code.setter
-    def code(self, value: "CSSCode") -> None:
-        if isinstance(value, CSSCode):
-            self._code = value
-            self._invalidate_cache()
-        else:
-            raise ValueError("value is not CSScode")
-
-    def _invalidate_cache(self) -> None:
-        # Pop any cached properties that depend on `code`
-        cached_properties = {
-            "hx_matrix",
-            "hz_matrix",
-            "ancillas",
-            "x_ancillas",
-            "z_ancillas",
-            "data_qubits",
-            "qubits",
-            "layout",
-            "tanner_graph_degree",
-        }
-        for name in cached_properties:
-            self.__dict__.pop(name, None)
 
     @cached_property
     def hx_matrix(self) -> np.ndarray:
@@ -150,27 +126,50 @@ class AutoCompiler:
 
     # ------------------------------------------------------------------
     # Internal helpers
-    def _analyze_code(self) -> None:
-        """Pre-compute useful code parameters."""
+    def _verify_schedule(self, schedule: Schedule, ancilla_type: str):
+        assert ancilla_type in [
+            "X",
+            "Z",
+        ], f"only check x and z, now type is {ancilla_type}"
 
-        logical_ops_both = self._code.get_logical_ops()
-        logical_x = logical_ops_both[0]  # Logical X operator
-        logical_z = logical_ops_both[1]  # Logical Z operator
-        logical_x = np.array(logical_x, dtype=int)
-        logical_z = np.array(logical_z, dtype=int)
+        if ancilla_type == "X":
+            for layer in schedule.layers:
+                for gate in layer.gates:
+                    assert gate.control in self.layout.x_ancillas
 
-        if logical_x.size == 0 or logical_z.size == 0:
-            msg = (
-                "Code lacks logical X or Z operators: "
-                f"x size={logical_x.size}, z size={logical_z.size}"
-            )
-            logger.error(msg)
-            raise ValueError(msg)
+            for i, ancilla in enumerate(self.layout.x_ancillas):
+                related_qubits = sorted(schedule.related_qubits(ancilla))
+                related_index = [
+                    qubit - self.code.num_checks for qubit in related_qubits
+                ]
+                assert all(self.hx_matrix[i][idx] == 1 for idx in related_index)
+                assert all(
+                    self.hx_matrix[i][idx] == 0
+                    for idx in range(self.code.num_qubits)
+                    if idx not in related_index
+                )
+        elif ancilla_type == "Z":
+            for layer in schedule.layers:
+                for gate in layer.gates:
+                    assert gate.target in self.layout.z_ancillas
 
-        min_x = min(np.sum(op) for op in logical_x if np.any(op))
-        min_z = min(np.sum(op) for op in logical_z if np.any(op))
-        code_distance = min(min_x, min_z)
-        logger.info(f"Computed code distance: {code_distance}")
+            for i, ancilla in enumerate(self.layout.z_ancillas):
+                related_qubits = sorted(schedule.related_qubits(ancilla))
+                related_index = [
+                    qubit - self.code.num_checks for qubit in related_qubits
+                ]
+                assert all(self.hz_matrix[i][idx] == 1 for idx in related_index)
+                assert all(
+                    self.hz_matrix[i][idx] == 0
+                    for idx in range(self.code.num_qubits)
+                    if idx not in related_index
+                )
+
+        return True
+
+    def verify_compile(self, schedule_info: ScheduleInfo):
+        self._verify_schedule(schedule_info.x_schedule, "X")
+        self._verify_schedule(schedule_info.z_schedule, "Z")
 
     # ------------------------------------------------------------------
     # Scheduling strategies
@@ -255,5 +254,5 @@ class AutoCompiler:
 
         schedulers: ScheduleInfo = getattr(self, scheduler_method)()
 
-        self.simulator.cfg = decoder_cfg
-        return self.simulator.simulate(schedule=schedulers.full_schedule)
+        self._simulator.cfg = decoder_cfg
+        return self._simulator.simulate(schedule=schedulers.full_schedule)
