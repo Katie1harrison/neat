@@ -1,34 +1,43 @@
-from typing import Tuple
+from typing import Optional, Tuple
 
 from beliefmatching import detector_error_model_to_check_matrices
 from galois import FieldArray
 from ldpc.bplsd_decoder import BpLsdDecoder
+from loguru import logger
 from numpy import atleast_1d, where
 from stim import Circuit, CircuitInstruction, CircuitRepeatBlock, target_rec
 
-from qec.decoder.utils import SimulatorConfig
+from qec.decoder.config import DecoderConfig
 from qec.scheduler import CodeLayout, Schedule
 
 
-class NoiseSimulator:
+class StimNoiseSimulator:
     def __init__(
-        self, layout: CodeLayout, logical_ops: FieldArray, cfg: SimulatorConfig = None
-    ):
+        self,
+        layout: CodeLayout,
+        logical_ops: FieldArray,
+        config: Optional[DecoderConfig] = None,
+    ) -> None:
+        """Initialize the simulator for a given code layout and logical operators."""
+
         # there are two different kind of return type for qldpc.CSSCode.get_logical_ops
-        # one shape is (2,k,2*n) in oldder version
+        # one shape is (2,k,2*n) in older version (before 0.0.21)
         # one shape is (2*k,2*n) in newest version
         # here we only consider the first case and
         # add check func to handle the second case
         self.layout: CodeLayout = layout
 
-        self.z_operators = self.handle_operators(logical_ops)
+        self.z_operators = self._extract_z_operators(logical_ops)
 
-        if not cfg:
-            self.cfg: SimulatorConfig = SimulatorConfig()
+        self.config: DecoderConfig = config or DecoderConfig()
 
-        self.cir: Circuit = None
+        self.circuit: Optional[Circuit] = None
 
-    def handle_operators(self, operators: FieldArray) -> FieldArray:
+        logger.debug(
+            "Initialized StimNoiseSimulator with {} qubits", self.layout.num_qubits
+        )
+
+    def _extract_z_operators(self, operators: FieldArray) -> FieldArray:
         if len(operators.shape) == 2:
             double_k, double_n = operators.shape
             return operators.reshape(2, double_k // 2, double_n)[1]
@@ -37,42 +46,48 @@ class NoiseSimulator:
         else:
             raise ValueError(f"a wrong operators with shape={len(operators.shape)}")
 
-    def _initial_circuit(self):
-        self.cir = Circuit()
-        self.cir.append("R", self.layout.all_qubits)
-        self.cir.append("X_ERROR", self.layout.data_qubits, self.cfg.initial_error)
-        self.cir.append("TICK")
+    def _initialize_circuit(self) -> None:
+        self.circuit = Circuit()
+        self.circuit.append("R", self.layout.all_qubits)
+        self.circuit.append(
+            "X_ERROR", self.layout.data_qubits, self.config.initial_error
+        )
+        self.circuit.append("TICK")
 
-    def _stabilizer_measurement_circuit(self, schedule: Schedule, cir: Circuit):
-        """stabilizer measurement circuit construction"""
+    def _build_stabilizer_measurement_circuit(
+        self, schedule: Schedule, circuit: Circuit
+    ) -> None:
+        """Construct the stabilizer measurement portion of the circuit."""
 
-        cir.append("H", self.layout.x_ancillas)
-        cir.append("TICK")
+        circuit.append("H", self.layout.x_ancillas)
+        circuit.append("TICK")
 
         for layer in schedule:
-            worked_qubits = layer.qubits
+            active_qubits = layer.qubits
 
-            single_qubits = set(self.layout.all_qubits)
-            single_qubits.difference_update(worked_qubits)
+            idle_qubits = set(self.layout.all_qubits)
+            idle_qubits.difference_update(active_qubits)
 
-            cir.append("CX", worked_qubits)
-            cir.append("DEPOLARIZE2", worked_qubits, self.cfg.measure_error)
+            circuit.append("CX", active_qubits)
+            circuit.append("DEPOLARIZE2", active_qubits, self.config.measure_error)
 
-            if single_qubits:
-                cir.append("DEPOLARIZE1", sorted(single_qubits), self.cfg.measure_error)
+            if idle_qubits:
+                circuit.append(
+                    "DEPOLARIZE1", sorted(idle_qubits), self.config.measure_error
+                )
 
-            cir.append("TICK")
+            circuit.append("TICK")
 
-        cir.append("H", self.layout.x_ancillas)
-        cir.append("TICK")
+        circuit.append("H", self.layout.x_ancillas)
+        circuit.append("TICK")
 
-        cir.append("X_ERROR", self.layout.ancillas, self.cfg.measure_error)
-        cir.append("MR", self.layout.ancillas)
+        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
+        circuit.append("MR", self.layout.ancillas)
 
-        cir.append("X_ERROR", self.layout.ancillas, self.cfg.measure_error)
+        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
 
-    def _detector_z(self, cir: Circuit):
-        """only z detectors, no x detectors"""
+    def _add_z_detectors(self, circuit: Circuit) -> None:
+        """Append only Z detectors to ``circuit``."""
         detector_shift = 0
         z_detector_flag = 0
 
@@ -82,15 +97,15 @@ class NoiseSimulator:
                 local_index = (
                     self.layout.num_x_ancilla - 1 - ancilla % self.layout.num_x_ancilla
                 )
-                cir.append(
+                circuit.append(
                     "DETECTOR",
                     [target_rec(detector_shift)],
                     [z_detector_flag, local_index, 0],
                 )
                 # Problem: check the z_detector_flag here
 
-    def detector_zx(self, cir: Circuit):
-        """z and x detectors"""
+    def _add_zx_detectors(self, circuit: Circuit) -> None:
+        """Append both Z and X detectors to ``circuit``."""
         detector_shift = 0
         for ancilla in self.layout.ancillas[::-1]:
             detector_shift -= 1
@@ -99,7 +114,7 @@ class NoiseSimulator:
                 local_index = (
                     self.layout.num_z_ancilla - 1 - ancilla % self.layout.num_z_ancilla
                 )
-                cir.append(
+                circuit.append(
                     "DETECTOR",
                     [
                         target_rec(detector_shift),
@@ -112,7 +127,7 @@ class NoiseSimulator:
                 local_index = (
                     self.layout.num_x_ancilla - 1 - ancilla % self.layout.num_x_ancilla
                 )
-                cir.append(
+                circuit.append(
                     "DETECTOR",
                     [
                         target_rec(detector_shift),
@@ -124,30 +139,31 @@ class NoiseSimulator:
     def _build_repeat_block(self, schedule: Schedule) -> Circuit:
         repeat_block = Circuit()
         repeat_block.append("TICK")
-        self._stabilizer_measurement_circuit(schedule=schedule, cir=repeat_block)
+        self._build_stabilizer_measurement_circuit(
+            schedule=schedule, circuit=repeat_block
+        )
         repeat_block.append("SHIFT_COORDS", [], [0, 0, 1])
 
-        self.detector_zx(cir=repeat_block)
+        self._add_zx_detectors(circuit=repeat_block)
 
         return repeat_block
 
-    def _data_measurement(self, cir: Circuit, schedule: Schedule):
+    def _add_data_measurements(self, circuit: Circuit, schedule: Schedule):
         # measure all data qubits
-        cir.append("X_ERROR", self.layout.data_qubits, self.cfg.measure_error)
-        cir.append("M", self.layout.data_qubits)
+        circuit.append("X_ERROR", self.layout.data_qubits, self.config.measure_error)
+        circuit.append("M", self.layout.data_qubits)
 
         detector_shift_list = [
             (-self.layout.num_qubits + i) for i in range(self.layout.num_qubits)
         ]
         for i, qubit in enumerate(self.layout.all_qubits):
             if qubit in self.layout.z_ancillas:
-                rec = []
-                rec.append(target_rec(detector_shift_list[i]))
+                record_targets = [target_rec(detector_shift_list[i])]
 
                 # one stabilizer check - many data qubits
                 relate_data_qubits = schedule.related_qubits(qubit)
                 for check_qubit in relate_data_qubits:
-                    rec.append(
+                    record_targets.append(
                         target_rec(
                             detector_shift_list[
                                 self.layout.all_qubits.index(check_qubit)
@@ -158,36 +174,43 @@ class NoiseSimulator:
                     self.layout.num_z_ancilla - 1 - qubit % self.layout.num_z_ancilla
                 )
                 z_detector_flag = 0
-                cir.append("DETECTOR", rec, [z_detector_flag, local_index, 1])
+                circuit.append(
+                    "DETECTOR", record_targets, [z_detector_flag, local_index, 1]
+                )
         return detector_shift_list
 
-    def check_schedule(self, schedule: Schedule):
+    def _validate_schedule(self, schedule: Schedule) -> None:
         for layer in schedule:
             for gate in layer:
                 if gate.control in self.layout.x_ancillas:
                     assert gate.target in self.layout.data_qubits
                 elif gate.control in self.layout.data_qubits:
                     assert gate.target in self.layout.z_ancillas
-
                 else:
                     raise ValueError(
                         f"wrong schedule, a gate {gate} not is x or z correct"
                     )
 
-    def _build_cir(self, schedule: Schedule):
-        self._initial_circuit()
-        self._stabilizer_measurement_circuit(schedule=schedule, cir=self.cir)
+    def _build_circuit(self, schedule: Schedule) -> None:
+        logger.debug("Building circuit with {} layers", len(schedule))
 
-        self._detector_z(self.cir)
+        self._initialize_circuit()
+        self._build_stabilizer_measurement_circuit(
+            schedule=schedule, circuit=self.circuit
+        )
+
+        self._add_z_detectors(self.circuit)
 
         repeat_block = self._build_repeat_block(schedule=schedule)
 
-        self.cir.append(CircuitRepeatBlock(self.cfg.repeat_time, repeat_block))
+        self.circuit.append(CircuitRepeatBlock(self.config.repeat_time, repeat_block))
 
-        detector_shift_list = self._data_measurement(cir=self.cir, schedule=schedule)
+        detector_shift_list = self._add_data_measurements(
+            circuit=self.circuit, schedule=schedule
+        )
 
         for i, z_operator in enumerate(self.z_operators):
-            rec = []
+            record_targets = []
             logical_z_operator = atleast_1d(z_operator)
             data_qubits = [
                 self.layout.data_qubits[j - self.layout.num_data]
@@ -195,20 +218,28 @@ class NoiseSimulator:
             ]
             for i, qubit in enumerate(self.layout.all_qubits):
                 if qubit in data_qubits:
-                    rec.append(target_rec(detector_shift_list[i]))
-            self.cir.append(CircuitInstruction("OBSERVABLE_INCLUDE", rec, [i]))
+                    record_targets.append(target_rec(detector_shift_list[i]))
+            self.circuit.append(
+                CircuitInstruction("OBSERVABLE_INCLUDE", record_targets, [i])
+            )
 
-    def _decoder(self) -> Tuple[float, float]:
-        if not self.cir:
-            raise ValueError("circuit is not be constructed")
-
-        sampler = self.cir.compile_detector_sampler()
-
-        syndrome_matrix, actual_observables = sampler.sample(
-            shots=self.cfg.shots, separate_observables=True
+        logger.debug(
+            "Finished building circuit with {} instructions", len(self.circuit)
         )
 
-        model = self.cir.detector_error_model()
+    def _decode(self) -> Tuple[float, float]:
+        if not self.circuit:
+            raise ValueError("circuit is not be constructed")
+
+        logger.debug("Decoding {} shots", self.config.shots)
+
+        sampler = self.circuit.compile_detector_sampler()
+
+        syndrome_matrix, actual_observables = sampler.sample(
+            shots=self.config.shots, separate_observables=True
+        )
+
+        model = self.circuit.detector_error_model()
 
         matrices = detector_error_model_to_check_matrices(
             model, allow_undecomposed_hyperedges=True
@@ -229,7 +260,7 @@ class NoiseSimulator:
 
         K = matrices.observables_matrix.shape[0]
 
-        for i in range(self.cfg.shots):
+        for i in range(self.config.shots):
             corr = bplsd.decode(syndrome_matrix[i])
             if (
                 (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
@@ -241,16 +272,17 @@ class NoiseSimulator:
                 (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
             ).sum()
 
-        WER = (self.cfg.shots - successful_decodes) / self.cfg.shots
-        LER = ((self.cfg.shots) * K - successful_decodes_logical) / (
-            (self.cfg.shots) * K
+        wer = (self.config.shots - successful_decodes) / self.config.shots
+        ler = ((self.config.shots) * K - successful_decodes_logical) / (
+            (self.config.shots) * K
         )
+        logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
 
-        return WER, LER
+        return wer, ler
 
     def simulate(self, schedule: Schedule):
+        logger.debug("Simulating schedule with {} layers", len(schedule))
+        self._validate_schedule(schedule)
+        self._build_circuit(schedule)
 
-        self.check_schedule(schedule)
-        self._build_cir(schedule)
-
-        return self._decoder()
+        return self._decode()

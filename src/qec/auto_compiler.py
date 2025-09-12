@@ -17,7 +17,7 @@ import numpy as np
 # from loguru import logger
 from qldpc.codes import CSSCode
 
-from qec.decoder import NoiseSimulator, SimulatorConfig
+from qec.decoder import DecoderConfig, StimNoiseSimulator
 from qec.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -62,7 +62,7 @@ class AutoCompiler:
 
     def __init__(self, code: CSSCode) -> None:
         self._code = code
-        self._simulator = NoiseSimulator(self.layout, self.code.get_logical_ops())
+        self._simulator = StimNoiseSimulator(self.layout, self.code.get_logical_ops())
 
     # -- Code property with invalidation -------------------------------------
     @property
@@ -244,15 +244,15 @@ class AutoCompiler:
     def decoder(
         self,
         scheduler_method: str = "compile_naive",
-        decoder_cfg: SimulatorConfig = None,
+        decoder_config: DecoderConfig | None = None,
     ):
         if scheduler_method not in ["compile_naive", "compile_color", "compile_smt"]:
             raise ValueError(f"unsupported method: {scheduler_method}")
 
-        if not decoder_cfg:
-            decoder_cfg = SimulatorConfig()
+        if not decoder_config:
+            decoder_config = DecoderConfig()
 
         schedulers: ScheduleInfo = getattr(self, scheduler_method)()
 
-        self._simulator.cfg = decoder_cfg
+        self._simulator.config = decoder_config
         return self._simulator.simulate(schedule=schedulers.full_schedule)

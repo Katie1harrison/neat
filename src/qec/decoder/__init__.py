@@ -1,7 +1,9 @@
-from .stim_circuit import NoiseSimulator
-from .utils import SimulatorConfig
+"""Stim-based decoder utilities."""
+
+from .config import DecoderConfig
+from .stim_noise_simulator import StimNoiseSimulator
 
 __all__ = [
-    "SimulatorConfig",
-    "NoiseSimulator",
+    "DecoderConfig",
+    "StimNoiseSimulator",
 ]
