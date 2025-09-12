@@ -9,7 +9,12 @@ from galois import FieldArray
 from ldpc.bplsd_decoder import BpLsdDecoder
 from loguru import logger
 from numpy import atleast_1d, where
-from stim import Circuit, CircuitInstruction, CircuitRepeatBlock, target_rec
+from stim import (  # pylint: disable=E0611
+    Circuit,
+    CircuitInstruction,
+    CircuitRepeatBlock,
+    target_rec,
+)
 
 from qec.decoder.config import DecoderConfig
 from qec.scheduler import CodeLayout, Schedule
