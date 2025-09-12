@@ -278,20 +278,16 @@ class AutoCompiler:
 
     def decoder(
         self,
-        scheduler_method: str = "compile_naive",
+        schedule_info: ScheduleInfo,
         decoder_config: DecoderConfig | None = None,
     ):
         """
         simulate the schedule with noise using stim,
         then decoder to compiler error rate
         """
-        if scheduler_method not in ["compile_naive", "compile_color", "compile_smt"]:
-            raise ValueError(f"unsupported method: {scheduler_method}")
-
+        self.verify_compile(schedule_info=schedule_info)
         if not decoder_config:
             decoder_config = DecoderConfig()
 
-        schedulers: ScheduleInfo = getattr(self, scheduler_method)()
-
         self._simulator.config = decoder_config
-        return self._simulator.simulate(schedule=schedulers.full_schedule)
+        return self._simulator.simulate(schedule=schedule_info.full_schedule)

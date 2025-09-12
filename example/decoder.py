@@ -16,12 +16,12 @@ if __name__ == "__main__":
     x, y = symbols("x y")
     poly_a = x + 1 + y**2
     poly_b = y + 1 + x**2
-    qecc = codes.SurfaceCode(3, 3)
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
     compiler = AutoCompiler(qecc)
+    res = compiler.compile_naive()
 
-    wer, ler = compiler.decoder("compile_naive")
+    wer, ler = compiler.decoder(res)
     print("WER:", wer)
     print("LER:", ler)
