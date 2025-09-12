@@ -8,6 +8,7 @@ that can be compared or verified.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from functools import cached_property
 from typing import List
@@ -45,6 +46,38 @@ class CompilationResult:
         color_schedule_flat = self.color.full_schedule.flat()
         smt_schedule_flat = self.smt.full_schedule.flat()
         return naive_schedule_flat == color_schedule_flat == smt_schedule_flat
+
+    # ------------------------------------------------------------------
+    # JSON serialization helpers
+    def to_dict(self) -> dict:
+        """Return a JSON-serializable dictionary representation."""
+
+        return {
+            "naive": self.naive.to_dict(),
+            "color": self.color.to_dict(),
+            "smt": self.smt.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "CompilationResult":
+        """Create a :class:`CompilationResult` from a dictionary."""
+
+        return cls(
+            naive=ScheduleInfo.from_dict(data["naive"]),
+            color=ScheduleInfo.from_dict(data["color"]),
+            smt=ScheduleInfo.from_dict(data["smt"]),
+        )
+
+    def to_json(self) -> str:
+        """Serialize this result bundle to a JSON string."""
+
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, data: str) -> "CompilationResult":
+        """Deserialize from a JSON string."""
+
+        return cls.from_dict(json.loads(data))
 
 
 class AutoCompiler:
@@ -142,6 +175,7 @@ class AutoCompiler:
                 related_index = [
                     qubit - self.code.num_checks for qubit in related_qubits
                 ]
+
                 assert all(self.hx_matrix[i][idx] == 1 for idx in related_index)
                 assert all(
                     self.hx_matrix[i][idx] == 0
@@ -168,6 +202,7 @@ class AutoCompiler:
         return True
 
     def verify_compile(self, schedule_info: ScheduleInfo):
+        """verify if the schedule info finish this code's check"""
         self._verify_schedule(schedule_info.x_schedule, "X")
         self._verify_schedule(schedule_info.z_schedule, "Z")
 
@@ -246,6 +281,10 @@ class AutoCompiler:
         scheduler_method: str = "compile_naive",
         decoder_config: DecoderConfig | None = None,
     ):
+        """
+        simulate the schedule with noise using stim,
+        then decoder to compiler error rate
+        """
         if scheduler_method not in ["compile_naive", "compile_color", "compile_smt"]:
             raise ValueError(f"unsupported method: {scheduler_method}")
 

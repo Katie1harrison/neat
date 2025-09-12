@@ -1,6 +1,7 @@
 # Automated Syndrome Measurement Circuit Compiler
 
 from datetime import datetime
+from pathlib import Path
 
 from loguru import logger
 from qldpc import codes
@@ -33,13 +34,13 @@ if __name__ == "__main__":
     x, y = symbols("x y")
     poly_a = x + 1 + y**2
     poly_b = y + 1 + x**2
-    qecc = codes.SurfaceCode(3, 3)
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
     compiler = AutoCompiler(qecc)
 
     result = compiler.compile_all()
+    Path("compiler_result.json").write_text(result.to_json(), encoding="utf8")
 
     # compare whether the same
     if result.check():

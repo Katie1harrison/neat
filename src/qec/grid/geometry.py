@@ -98,10 +98,13 @@ class Bounds:
 
     @property
     def row_width(self):
+        """return the grid's row width"""
+
         return self.ymax - self.ymin + 1
 
     @property
     def col_height(self):
+        """return the grid's col height"""
         return self.xmax - self.xmin + 1
 
     @property

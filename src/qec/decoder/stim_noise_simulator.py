@@ -1,3 +1,7 @@
+"""
+the class of 'StimNoiseSimulator' to build noise stim circuit and decoder it
+"""
+
 from typing import Optional, Tuple
 
 from beliefmatching import detector_error_model_to_check_matrices
@@ -12,6 +16,8 @@ from qec.scheduler import CodeLayout, Schedule
 
 
 class StimNoiseSimulator:
+    """A simulator to build stim noise circuit and simulate, decoder"""
+
     def __init__(
         self,
         layout: CodeLayout,
@@ -20,7 +26,8 @@ class StimNoiseSimulator:
     ) -> None:
         """Initialize the simulator for a given code layout and logical operators."""
 
-        # there are two different kind of return type for qldpc.CSSCode.get_logical_ops
+        # there are two different kind of return type
+        # for qldpc.CSSCode.get_logical_ops()
         # one shape is (2,k,2*n) in older version (before 0.0.21)
         # one shape is (2*k,2*n) in newest version
         # here we only consider the first case and
@@ -281,6 +288,7 @@ class StimNoiseSimulator:
         return wer, ler
 
     def simulate(self, schedule: Schedule):
+        """simulate the noise stim circuit, and return decoder result"""
         logger.debug("Simulating schedule with {} layers", len(schedule))
         self._validate_schedule(schedule)
         self._build_circuit(schedule)

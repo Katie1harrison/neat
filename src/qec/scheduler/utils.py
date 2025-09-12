@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain
@@ -35,11 +36,38 @@ class CNOTGate:
         qc.cx(control_qubit=self.control, target_qubit=self.target)
 
     def related_qubits(self, qubit: Qubit) -> Optional[Qubit | None]:
+        """
+        return the related qubits if qubit in this gate
+        """
         if qubit == self.control:
             return self.target
         if qubit == self.target:
             return self.control
         return None
+
+    # ------------------------------------------------------------------
+    # JSON serialization helpers
+    def to_dict(self) -> dict:
+        """Return a JSON-serializable dictionary representation."""
+
+        return {"control": self.control, "target": self.target}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "CNOTGate":
+        """Create a :class:`CNOTGate` from a dictionary."""
+
+        return cls(control=data["control"], target=data["target"])
+
+    def to_json(self) -> str:
+        """Serialize this gate to a JSON string."""
+
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, data: str) -> "CNOTGate":
+        """Deserialize a gate from a JSON string."""
+
+        return cls.from_dict(json.loads(data))
 
 
 class GateLayer:
@@ -50,6 +78,7 @@ class GateLayer:
 
     @property
     def gates(self):
+        """return gates in this layer"""
         return self._gates
 
     def __getitem__(self, index: int) -> CNOTGate:
@@ -109,8 +138,11 @@ class GateLayer:
             gate.to_qc(qc)
         qc.barrier()
 
-    def related_qubits(self, qubit: Qubit) -> Optional[list[qubits]]:
-        related: List[qubit] = []
+    def related_qubits(self, qubit: Qubit) -> list[Qubit]:
+        """
+        return the related qubits if qubit in this layer
+        """
+        related: List[Qubit] = []
         for gate in self._gates:
             r = gate.related_qubits(qubit)
             if r:
@@ -120,6 +152,31 @@ class GateLayer:
             len(related) <= 1
         ), f"qubit {qubit} in {self} too much times. now: {related}"
         return related
+
+    # ------------------------------------------------------------------
+    # JSON serialization helpers
+    def to_dict(self) -> dict:
+        """Return a JSON-serializable dictionary for this layer."""
+
+        return {"gates": [gate.to_dict() for gate in self._gates]}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "GateLayer":
+        """Create a :class:`GateLayer` from a dictionary."""
+
+        gates = [CNOTGate.from_dict(g) for g in data.get("gates", [])]
+        return cls(gates)
+
+    def to_json(self) -> str:
+        """Serialize this layer to a JSON string."""
+
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, data: str) -> "GateLayer":
+        """Deserialize a layer from a JSON string."""
+
+        return cls.from_dict(json.loads(data))
 
 
 class Schedule:
@@ -195,15 +252,43 @@ class Schedule:
             layer.to_qc(qc)
         return qc
 
-    def related_qubits(self, qubit: Qubit) -> Optional[list[qubits]]:
+    def related_qubits(self, qubit: Qubit) -> list[Qubit]:
+        """
+        return the related qubits if qubit in this schedule
+        """
         related: List[qubit] = []
         for layer in self._layers:
             r = layer.related_qubits(qubit)
             if r:
                 related.extend(r)
 
-        assert len(r) == len(set(r))
+        assert len(related) == len(set(related))
         return related
+
+    # ------------------------------------------------------------------
+    # JSON serialization helpers
+    def to_dict(self) -> dict:
+        """Return a JSON-serializable dictionary for this schedule."""
+
+        return {"layers": [layer.to_dict() for layer in self._layers]}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Schedule":
+        """Create a :class:`Schedule` from a dictionary."""
+
+        layers = [GateLayer.from_dict(d) for d in data.get("layers", [])]
+        return cls(layers)
+
+    def to_json(self) -> str:
+        """Serialize this schedule to a JSON string."""
+
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, data: str) -> "Schedule":
+        """Deserialize a schedule from a JSON string."""
+
+        return cls.from_dict(json.loads(data))
 
 
 @dataclass(frozen=True)
@@ -224,30 +309,42 @@ class CodeLayout:
 
     @cached_property
     def all_qubits(self) -> List[Qubit]:
+        """return all qubits include ancilla and data qubits"""
         return self.x_ancillas + self.z_ancillas + self.data_qubits
 
     @cached_property
     def ancillas(self) -> List[Qubit]:
+        """return all ancilla qubits include x and z ancilla"""
         return self.x_ancillas + self.z_ancillas
 
     @cached_property
     def num_x_ancilla(self) -> int:
+        """return the num of x ancillas"""
+
         return len(self.x_ancillas)
 
     @cached_property
     def num_z_ancilla(self) -> int:
+        """return the num of z ancillas"""
+
         return len(self.z_ancillas)
 
     @cached_property
     def num_data(self) -> int:
+        """return the num of data qubits"""
+
         return len(self.data_qubits)
 
     @cached_property
     def num_ancilla(self) -> int:
+        """return the num of ancillas, include x and z ancilla"""
+
         return self.num_x_ancilla + self.num_z_ancilla
 
     @cached_property
     def num_qubits(self) -> int:
+        """return the num of all qubits"""
+
         return self.num_ancilla + self.num_data
 
 
@@ -260,6 +357,38 @@ class ScheduleInfo:
     full_schedule: Schedule
     x_schedule: Schedule
     z_schedule: Schedule
+
+    # ------------------------------------------------------------------
+    # JSON serialization helpers
+    def to_dict(self) -> dict:
+        """Return a JSON-serializable dictionary representation."""
+
+        return {
+            "full_schedule": self.full_schedule.to_dict(),
+            "x_schedule": self.x_schedule.to_dict(),
+            "z_schedule": self.z_schedule.to_dict(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ScheduleInfo":
+        """Create :class:`ScheduleInfo` from a dictionary."""
+
+        return cls(
+            full_schedule=Schedule.from_dict(data["full_schedule"]),
+            x_schedule=Schedule.from_dict(data["x_schedule"]),
+            z_schedule=Schedule.from_dict(data["z_schedule"]),
+        )
+
+    def to_json(self) -> str:
+        """Serialize this object to a JSON string."""
+
+        return json.dumps(self.to_dict())
+
+    @classmethod
+    def from_json(cls, data: str) -> "ScheduleInfo":
+        """Deserialize from a JSON string."""
+
+        return cls.from_dict(json.loads(data))
 
 
 def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
