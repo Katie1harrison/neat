@@ -71,12 +71,16 @@ class VisitationModel:
 
     def _apply_check_matrix(self, check_matrix, orders):
         """Restrict time variables according to ``matrix`` entries."""
+        activate = []
         for i, row in enumerate(check_matrix):
             for j, val in enumerate(row):
                 if val:
                     self.model.Add(orders[i][j] >= 0)
+                    activate.append(orders[i][j])
                 else:
                     self.model.Add(orders[i][j] == -1)
+        if activate:
+            self.model.Add(2 * sum(activate) <= len(activate) * (len(activate) - 1))
 
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""
