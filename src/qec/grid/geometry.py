@@ -129,6 +129,18 @@ class Bounds:
             ymax=data.get("ymax", 0),
         )
 
+    def encoder_idx(
+        self,
+        model: cp_model.CpModel,
+        x: cp_model.IntVar,
+        y: cp_model.IntVar,
+    ) -> cp_model.IntVar:
+        """Return the 1D index of the grid point at (x, y)."""
+        idx = model.NewIntVar(0, self.size - 1, f"idx_{x}_{y}")
+        model.Add(idx == x * self.row_width + y)
+
+        return idx
+
 
 @dataclass()
 class EdgeSet:
