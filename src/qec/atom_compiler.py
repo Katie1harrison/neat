@@ -40,6 +40,7 @@ class AtomVisitationModel(VisitationModel):
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
         self._create_loc_variables()
+        self._break_grid_symmetry()
         self._link_location_constraints()
         self._add_locations_constraints()
         self._check_move()
@@ -87,7 +88,25 @@ class AtomVisitationModel(VisitationModel):
         ]
 
     def _break_grid_symmetry(self):
-        pass
+        """Break grid symmetry by centering qubit distribution."""
+        double_x_center = self.bound.xmin + self.bound.xmax
+        double_y_center = self.bound.ymin + self.bound.ymax
+
+        double_sum_x = (
+            2 * sum([loc[0] for loc in self._qubit_locs])
+            - len(self._qubit_locs) * double_x_center
+        )
+        double_sum_y = (
+            2 * sum([loc[1] for loc in self._qubit_locs])
+            - len(self._qubit_locs) * double_y_center
+        )
+
+        # Horizontal reflection：（Sx, Sy） - > (-Sx, Sy)
+        # Vertical reflection: （Sx, Sy） - > (Sx, -Sy)
+        # 90 degree rotation: （Sx, Sy） - > (-Sy, Sx)
+        self.model.Add(double_sum_x >= 0)  # break horizontal reflection
+        self.model.Add(double_sum_y >= 0)  # break vertical reflection
+        self.model.Add(double_sum_y >= double_sum_x)  # break 90 degree rotation
 
     def _link_location_constraints(self) -> None:
         """Link data qubit positions to ancilla visit locations at each time."""
