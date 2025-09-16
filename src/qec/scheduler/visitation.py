@@ -51,6 +51,7 @@ class VisitationModel:
 
         self._apply_check_matrix(self.x_checks, self._x_orders)
         self._apply_check_matrix(self.z_checks, self._z_orders)
+        self._break_symmetry()
 
         self._add_data_qubit_constraints()
         self._add_ancilla_constraints(self.x_checks, self._x_orders)
@@ -71,16 +72,25 @@ class VisitationModel:
 
     def _apply_check_matrix(self, check_matrix, orders):
         """Restrict time variables according to ``matrix`` entries."""
-        activate = []
         for i, row in enumerate(check_matrix):
             for j, val in enumerate(row):
                 if val:
                     self.model.Add(orders[i][j] >= 0)
-                    activate.append(orders[i][j])
                 else:
                     self.model.Add(orders[i][j] == -1)
-        if activate:
-            self.model.Add(2 * sum(activate) <= len(activate) * (len(activate) - 1))
+
+    def _break_symmetry(self):
+        """Break symmetry sum checks."""
+        activates = []
+        for x_ancilla, row in enumerate(self.x_checks):
+            for data, val in enumerate(row):
+                if val:
+                    activates.append(self._x_orders[x_ancilla][data])
+        for z_ancilla, row in enumerate(self.z_checks):
+            for data, val in enumerate(row):
+                if val:
+                    activates.append(self._z_orders[z_ancilla][data])
+        self.model.Add(2 * sum(activates) <= (self.depth_limit - 1) * len(activates))
 
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""
