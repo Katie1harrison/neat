@@ -46,23 +46,30 @@ class StimNoiseSimulator:
         self.circuit: Optional[Circuit] = None
 
         logger.debug(
-            "Initialized StimNoiseSimulator with {} qubits", self.layout.num_qubits
+            "Initialized StimNoiseSimulator with {} qubits",
+            self.layout.num_qubits,
         )
 
-    def _extract_z_operators(self, operators: FieldArray) -> FieldArray:
+    def _extract_z_operators(
+        self, operators: FieldArray
+    ) -> FieldArray:
         if len(operators.shape) == 2:
             double_k, double_n = operators.shape
             return operators.reshape(2, double_k // 2, double_n)[1]
         elif len(operators.shape) == 3:
             return operators[1]
         else:
-            raise ValueError(f"a wrong operators with shape={len(operators.shape)}")
+            raise ValueError(
+                f"a wrong operators with shape={len(operators.shape)}"
+            )
 
     def _initialize_circuit(self) -> None:
         self.circuit = Circuit()
         self.circuit.append("R", self.layout.all_qubits)
         self.circuit.append(
-            "X_ERROR", self.layout.data_qubits, self.config.initial_error
+            "X_ERROR",
+            self.layout.data_qubits,
+            self.config.initial_error,
         )
         self.circuit.append("TICK")
 
@@ -81,11 +88,17 @@ class StimNoiseSimulator:
             idle_qubits.difference_update(active_qubits)
 
             circuit.append("CX", active_qubits)
-            circuit.append("DEPOLARIZE2", active_qubits, self.config.measure_error)
+            circuit.append(
+                "DEPOLARIZE2",
+                active_qubits,
+                self.config.measure_error,
+            )
 
             if idle_qubits:
                 circuit.append(
-                    "DEPOLARIZE1", sorted(idle_qubits), self.config.measure_error
+                    "DEPOLARIZE1",
+                    sorted(idle_qubits),
+                    self.config.measure_error,
                 )
 
             circuit.append("TICK")
@@ -93,10 +106,14 @@ class StimNoiseSimulator:
         circuit.append("H", self.layout.x_ancillas)
         circuit.append("TICK")
 
-        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
+        circuit.append(
+            "X_ERROR", self.layout.ancillas, self.config.measure_error
+        )
         circuit.append("MR", self.layout.ancillas)
 
-        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
+        circuit.append(
+            "X_ERROR", self.layout.ancillas, self.config.measure_error
+        )
 
     def _add_z_detectors(self, circuit: Circuit) -> None:
         """Append only Z detectors to ``circuit``."""
@@ -107,7 +124,9 @@ class StimNoiseSimulator:
             detector_shift -= 1
             if ancilla in self.layout.z_ancillas:
                 local_index = (
-                    self.layout.num_x_ancilla - 1 - ancilla % self.layout.num_x_ancilla
+                    self.layout.num_x_ancilla
+                    - 1
+                    - ancilla % self.layout.num_x_ancilla
                 )
                 circuit.append(
                     "DETECTOR",
@@ -124,26 +143,34 @@ class StimNoiseSimulator:
             if ancilla in self.layout.z_ancillas:
                 z_detector_flag = 0
                 local_index = (
-                    self.layout.num_z_ancilla - 1 - ancilla % self.layout.num_z_ancilla
+                    self.layout.num_z_ancilla
+                    - 1
+                    - ancilla % self.layout.num_z_ancilla
                 )
                 circuit.append(
                     "DETECTOR",
                     [
                         target_rec(detector_shift),
-                        target_rec(detector_shift - self.layout.num_ancilla),
+                        target_rec(
+                            detector_shift - self.layout.num_ancilla
+                        ),
                     ],
                     [z_detector_flag, local_index, 0],
                 )
             elif ancilla in self.layout.x_ancillas:
                 x_detector_flag = 1
                 local_index = (
-                    self.layout.num_x_ancilla - 1 - ancilla % self.layout.num_x_ancilla
+                    self.layout.num_x_ancilla
+                    - 1
+                    - ancilla % self.layout.num_x_ancilla
                 )
                 circuit.append(
                     "DETECTOR",
                     [
                         target_rec(detector_shift),
-                        target_rec(detector_shift - self.layout.num_ancilla),
+                        target_rec(
+                            detector_shift - self.layout.num_ancilla
+                        ),
                     ],
                     [x_detector_flag, local_index, 0],
                 )
@@ -160,13 +187,20 @@ class StimNoiseSimulator:
 
         return repeat_block
 
-    def _add_data_measurements(self, circuit: Circuit, schedule: Schedule):
+    def _add_data_measurements(
+        self, circuit: Circuit, schedule: Schedule
+    ):
         # measure all data qubits
-        circuit.append("X_ERROR", self.layout.data_qubits, self.config.measure_error)
+        circuit.append(
+            "X_ERROR",
+            self.layout.data_qubits,
+            self.config.measure_error,
+        )
         circuit.append("M", self.layout.data_qubits)
 
         detector_shift_list = [
-            (-self.layout.num_qubits + i) for i in range(self.layout.num_qubits)
+            (-self.layout.num_qubits + i)
+            for i in range(self.layout.num_qubits)
         ]
         for i, qubit in enumerate(self.layout.all_qubits):
             if qubit in self.layout.z_ancillas:
@@ -178,16 +212,22 @@ class StimNoiseSimulator:
                     record_targets.append(
                         target_rec(
                             detector_shift_list[
-                                self.layout.all_qubits.index(check_qubit)
+                                self.layout.all_qubits.index(
+                                    check_qubit
+                                )
                             ]
                         )
                     )
                 local_index = (
-                    self.layout.num_z_ancilla - 1 - qubit % self.layout.num_z_ancilla
+                    self.layout.num_z_ancilla
+                    - 1
+                    - qubit % self.layout.num_z_ancilla
                 )
                 z_detector_flag = 0
                 circuit.append(
-                    "DETECTOR", record_targets, [z_detector_flag, local_index, 1]
+                    "DETECTOR",
+                    record_targets,
+                    [z_detector_flag, local_index, 1],
                 )
         return detector_shift_list
 
@@ -215,7 +255,9 @@ class StimNoiseSimulator:
 
         repeat_block = self._build_repeat_block(schedule=schedule)
 
-        self.circuit.append(CircuitRepeatBlock(self.config.repeat_time, repeat_block))
+        self.circuit.append(
+            CircuitRepeatBlock(self.config.repeat_time, repeat_block)
+        )
 
         detector_shift_list = self._add_data_measurements(
             circuit=self.circuit, schedule=schedule
@@ -230,13 +272,18 @@ class StimNoiseSimulator:
             ]
             for i, qubit in enumerate(self.layout.all_qubits):
                 if qubit in data_qubits:
-                    record_targets.append(target_rec(detector_shift_list[i]))
+                    record_targets.append(
+                        target_rec(detector_shift_list[i])
+                    )
             self.circuit.append(
-                CircuitInstruction("OBSERVABLE_INCLUDE", record_targets, [i])
+                CircuitInstruction(
+                    "OBSERVABLE_INCLUDE", record_targets, [i]
+                )
             )
 
         logger.debug(
-            "Finished building circuit with {} instructions", len(self.circuit)
+            "Finished building circuit with {} instructions",
+            len(self.circuit),
         )
 
     def _decode(self) -> Tuple[float, float]:
@@ -275,26 +322,34 @@ class StimNoiseSimulator:
         for i in range(self.config.shots):
             corr = bplsd.decode(syndrome_matrix[i])
             if (
-                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
+                (matrices.observables_matrix @ corr) % 2
+                == actual_observables[i]
             ).all():
                 successful_decodes += 1
 
             # new method to calculate the logical accuracy
             successful_decodes_logical += (
-                (matrices.observables_matrix @ corr) % 2 == actual_observables[i]
+                (matrices.observables_matrix @ corr) % 2
+                == actual_observables[i]
             ).sum()
 
-        wer = (self.config.shots - successful_decodes) / self.config.shots
-        ler = ((self.config.shots) * K - successful_decodes_logical) / (
-            (self.config.shots) * K
+        wer = (
+            self.config.shots - successful_decodes
+        ) / self.config.shots
+        ler = (
+            (self.config.shots) * K - successful_decodes_logical
+        ) / ((self.config.shots) * K)
+        logger.info(
+            "Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler
         )
-        logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
 
         return wer, ler
 
     def simulate(self, schedule: Schedule):
         """simulate the noise stim circuit, and return decoder result"""
-        logger.debug("Simulating schedule with {} layers", len(schedule))
+        logger.debug(
+            "Simulating schedule with {} layers", len(schedule)
+        )
         self._validate_schedule(schedule)
         self._build_circuit(schedule)
 

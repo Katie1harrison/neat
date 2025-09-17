@@ -1,6 +1,13 @@
 """Utilities for reasoning about directed edges on a grid."""
 
-from .geometry import Bounds, DirectedEdge, DirectedLine, EdgeSet, Node, Num
+from .geometry import (
+    Bounds,
+    DirectedEdge,
+    DirectedLine,
+    EdgeSet,
+    Node,
+    Num,
+)
 from .model import GridEdgeSMT, GridSolution, ModelConfig
 from .predicates import (
     EdgePairPredicate,

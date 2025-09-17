@@ -14,7 +14,9 @@ def test_simulator_returns_error_rates() -> None:
     schedule_info = compiler.compile_naive()
 
     simulator = StimNoiseSimulator(
-        compiler.layout, code.get_logical_ops(), DecoderConfig(shots=10)
+        compiler.layout,
+        code.get_logical_ops(),
+        DecoderConfig(shots=10),
     )
     wer, ler = simulator.simulate(schedule_info.full_schedule)
 

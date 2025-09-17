@@ -40,7 +40,9 @@ if __name__ == "__main__":
     compiler = AutoCompiler(qecc)
 
     result = compiler.compile_all()
-    Path("compiler_result.json").write_text(result.to_json(), encoding="utf8")
+    Path("compiler_result.json").write_text(
+        result.to_json(), encoding="utf8"
+    )
 
     # compare whether the same
     if result.check():

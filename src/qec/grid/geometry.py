@@ -30,7 +30,9 @@ class DirectedLine:
     y_end: Num
     is_int: bool = field(init=False)
 
-    def __post_init__(self) -> None:  # pragma: no cover - simple validation
+    def __post_init__(
+        self,
+    ) -> None:  # pragma: no cover - simple validation
         values = [self.x_start, self.x_end, self.y_start, self.y_end]
         is_ints = all(isinstance(v, int) for v in values)
         is_cp = all(isinstance(v, cp_model.IntVar) for v in values)
@@ -53,10 +55,17 @@ class DirectedLine:
         return self.y_end - self.y_start
 
     @classmethod
-    def from_nodes(cls, start: Tuple[Num, Num], end: Tuple[Num, Num]) -> "DirectedLine":
+    def from_nodes(
+        cls, start: Tuple[Num, Num], end: Tuple[Num, Num]
+    ) -> "DirectedLine":
         """Construct a line from start/end nodes in ``(x, y)`` order."""
 
-        return cls(x_start=start[0], x_end=end[0], y_start=start[1], y_end=end[1])
+        return cls(
+            x_start=start[0],
+            x_end=end[0],
+            y_start=start[1],
+            y_end=end[1],
+        )
 
 
 @dataclass()

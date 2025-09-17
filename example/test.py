@@ -6,7 +6,13 @@ from loguru import logger
 from qldpc import codes
 
 from qec.auto_compiler import AutoCompiler
-from qec.grid import Bounds, EdgeSet, GridEdgeSMT, ModelConfig, NoStrictCrossing
+from qec.grid import (
+    Bounds,
+    EdgeSet,
+    GridEdgeSMT,
+    ModelConfig,
+    NoStrictCrossing,
+)
 
 # from sympy import symbols
 
@@ -29,7 +35,9 @@ if __name__ == "__main__":
         for layer in scheduleInfo.full_schedule
     ]
 
-    schedule = [[sorted(pair) for pair in layer] for layer in schedule]
+    schedule = [
+        [sorted(pair) for pair in layer] for layer in schedule
+    ]
     print("smt schedule (sorted):", schedule)
     ancilla_qubits = list(range(qecc.num_checks))
     n = qecc.num_checks
@@ -73,7 +81,9 @@ if __name__ == "__main__":
     collapsible_groups = [group for group in collapsed if group]
     print("Collapsible groups:")
     print(collapsible_groups)
-    edge_sets = [EdgeSet(i, edges=edges) for i, edges in edge_sets.items()]
+    edge_sets = [
+        EdgeSet(i, edges=edges) for i, edges in edge_sets.items()
+    ]
 
     cfg = ModelConfig(
         bounds=Bounds(10, 10),
@@ -119,7 +129,9 @@ if __name__ == "__main__":
             model.edge_sets = model.edge_sets_split()
             model.apply_constraints()
 
-        print(f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}")
+        print(
+            f"SAT, when {len(model.edge_sets)} len:\n{model.edge_sets}"
+        )
 
         print("unbound sat")
         model.last_solution.visualize_static("0.png")

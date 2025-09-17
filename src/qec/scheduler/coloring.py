@@ -26,7 +26,9 @@ class ColoringModel:
         self.data_qubits = data_qubits
 
         self._graph: nx.Graph = self._build_graph()
-        self._coloring: Dict[tuple[Qubit, Qubit], int] = self._color_graph(self._graph)
+        self._coloring: Dict[tuple[Qubit, Qubit], int] = (
+            self._color_graph(self._graph)
+        )
 
     def _build_graph(self) -> nx.Graph:
         graph: nx.Graph = nx.Graph()
@@ -38,11 +40,15 @@ class ColoringModel:
         for i in range(m):
             for j in range(n):
                 if self.check_matrix[i][j] == 1:
-                    graph.add_edge(self.ancilla_qubits[i], self.data_qubits[j])
+                    graph.add_edge(
+                        self.ancilla_qubits[i], self.data_qubits[j]
+                    )
         return graph
 
     @staticmethod
-    def _color_graph(graph: nx.Graph) -> Dict[tuple[Qubit, Qubit], int]:
+    def _color_graph(
+        graph: nx.Graph,
+    ) -> Dict[tuple[Qubit, Qubit], int]:
         if not nx.is_bipartite(graph):
             raise ValueError("The input graph is not bipartite")
 
@@ -50,16 +56,22 @@ class ColoringModel:
         uncolored: set[tuple[Qubit, Qubit]] = set(graph.edges())
         coloring: Dict[tuple[Qubit, Qubit], int] = {}
 
-        def normalize(edge: tuple[Qubit, Qubit]) -> tuple[Qubit, Qubit]:
+        def normalize(
+            edge: tuple[Qubit, Qubit],
+        ) -> tuple[Qubit, Qubit]:
             u, v = edge
             return edge if edge in uncolored else (v, u)
 
         color = 0
         while uncolored:
             subgraph = graph.edge_subgraph(uncolored)
-            matching = nx.max_weight_matching(subgraph, maxcardinality=True)
+            matching = nx.max_weight_matching(
+                subgraph, maxcardinality=True
+            )
             if not matching:
-                raise RuntimeError("Failed to find matching for remaining edges")
+                raise RuntimeError(
+                    "Failed to find matching for remaining edges"
+                )
             for edge in matching:
                 norm = normalize(edge)
                 coloring[norm] = color
@@ -67,7 +79,9 @@ class ColoringModel:
             color += 1
 
         if color > max_degree:
-            raise RuntimeError("Edge coloring exceeded maximum degree")
+            raise RuntimeError(
+                "Edge coloring exceeded maximum degree"
+            )
 
         return coloring
 
@@ -78,29 +92,39 @@ class ColoringModel:
                 f"Invalid stabilizer_type '{stabilizer_type}'."
                 "Supported types: 'Z', 'X'."
             )
-        orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[stabilizer_type]
+        orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[
+            stabilizer_type
+        ]
         edges_by_color: Dict[int, GateLayer] = defaultdict(GateLayer)
         for edge, color in self._coloring.items():
             ctrl, tgt = orient(edge)
             edges_by_color[color].append(CNOTGate(ctrl, tgt))
-        return Schedule([gates for _, gates in sorted(edges_by_color.items())])
+        return Schedule(
+            [gates for _, gates in sorted(edges_by_color.items())]
+        )
 
     def visualize(self) -> None:
         """save biGraph with coloring and show"""
         if not self._coloring:
             raise ValueError("Call solve() before visualize()")
         left_nodes = {
-            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 0
+            n
+            for n, d in self._graph.nodes(data=True)
+            if d.get("bipartite") == 0
         }
         right_nodes = {
-            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 1
+            n
+            for n, d in self._graph.nodes(data=True)
+            if d.get("bipartite") == 1
         }
         pos: Dict[Qubit, tuple[int, int]] = {}
         for idx, node in enumerate(left_nodes):
             pos[node] = (idx, 5)
         for idx, node in enumerate(right_nodes):
             pos[node] = (idx, 0)
-        edge_colors = [self._coloring[edge] for edge in self._graph.edges()]
+        edge_colors = [
+            self._coloring[edge] for edge in self._graph.edges()
+        ]
         nx.draw(
             self._graph,
             pos,

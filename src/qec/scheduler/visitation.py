@@ -8,7 +8,13 @@ from typing import List, Optional
 from loguru import logger
 from ortools.sat.python import cp_model
 
-from .utils import CNOTGate, CodeLayout, GateLayer, Schedule, ScheduleInfo
+from .utils import (
+    CNOTGate,
+    CodeLayout,
+    GateLayer,
+    Schedule,
+    ScheduleInfo,
+)
 
 
 @dataclass
@@ -63,7 +69,9 @@ class VisitationModel:
         m, n = len(matrix), len(matrix[0])
         orders = [
             [
-                self.model.NewIntVar(-1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}")
+                self.model.NewIntVar(
+                    -1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}"
+                )
                 for j in range(n)
             ]
             for i in range(m)
@@ -90,7 +98,10 @@ class VisitationModel:
             for data, val in enumerate(row):
                 if val:
                     activates.append(self._z_orders[z_ancilla][data])
-        self.model.Add(2 * sum(activates) <= (self.depth_limit - 1) * len(activates))
+        self.model.Add(
+            2 * sum(activates)
+            <= (self.depth_limit - 1) * len(activates)
+        )
 
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""
@@ -114,7 +125,9 @@ class VisitationModel:
     def _add_ancilla_constraints(self, checks, orders):
         """Ensure all checks performed by an ancilla occur at distinct times."""
         for ancilla, row in enumerate(checks):
-            active_data = [orders[ancilla][j] for j, val in enumerate(row) if val]
+            active_data = [
+                orders[ancilla][j] for j, val in enumerate(row) if val
+            ]
             if len(active_data) > 1:
                 logger.debug(
                     f"{active_data} should diff cause occupy"
@@ -126,11 +139,17 @@ class VisitationModel:
         """Require overlapping X/Z checks to commute on shared data qubits."""
         for x_ancilla, x_row in enumerate(self.x_checks):
             for z_ancilla, z_row in enumerate(self.z_checks):
-                overlap = [d for d, (x, z) in enumerate(zip(x_row, z_row)) if x and z]
+                overlap = [
+                    d
+                    for d, (x, z) in enumerate(zip(x_row, z_row))
+                    if x and z
+                ]
                 if not overlap:
                     continue
 
-                logger.debug(f"x row: {x_row}, and z row: {z_row}, thus")
+                logger.debug(
+                    f"x row: {x_row}, and z row: {z_row}, thus"
+                )
                 logger.debug(
                     f"x ancilla {x_ancilla} and z ancilla {z_ancilla} "
                     f"overlap in qubits {overlap}"
@@ -151,14 +170,18 @@ class VisitationModel:
                     before_flags.append(before)
 
                 parity = self.model.NewIntVar(
-                    0, len(overlap) // 2, f"even_x{x_ancilla}_z{z_ancilla}"
+                    0,
+                    len(overlap) // 2,
+                    f"even_x{x_ancilla}_z{z_ancilla}",
                 )
                 self.model.Add(sum(before_flags) == 2 * parity)
                 # self.model.AddModuloEquality(0, sum(before_flags), 2)
 
     # ------------------------------------------------------------------
     # Solving utilities
-    def solve(self, depth_limit: int, max_seconds: int) -> Optional[VisitationResult]:
+    def solve(
+        self, depth_limit: int, max_seconds: int
+    ) -> Optional[VisitationResult]:
         """Build and solve the model with ``depth_limit`` within ``max_seconds``."""
         logger.info(f"try solve the schedule within {max_seconds}s")
 
@@ -168,21 +191,31 @@ class VisitationModel:
         solver.parameters.max_time_in_seconds = max_seconds
         status = solver.Solve(self.model)
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            logger.info(f"Perfect Solution for T_max = {self.depth_limit}:")
+            logger.info(
+                f"Perfect Solution for T_max = {self.depth_limit}:"
+            )
             return VisitationResult(
                 x_check_orders=[
-                    [solver.Value(d) for d in ancilla] for ancilla in self._x_orders
+                    [solver.Value(d) for d in ancilla]
+                    for ancilla in self._x_orders
                 ],
                 z_check_orders=[
-                    [solver.Value(d) for d in ancilla] for ancilla in self._z_orders
+                    [solver.Value(d) for d in ancilla]
+                    for ancilla in self._z_orders
                 ],
             )
         if status == cp_model.INFEASIBLE:
-            logger.critical("No solution exists! (no timeout problem)")
+            logger.critical(
+                "No solution exists! (no timeout problem)"
+            )
         elif status == cp_model.UNKNOWN:
-            logger.critical("No solution found within time limit (timeout).")
+            logger.critical(
+                "No solution found within time limit (timeout)."
+            )
         elif status == cp_model.MODEL_INVALID:
-            logger.critical("The model is invalid — check constraints/variables.")
+            logger.critical(
+                "The model is invalid — check constraints/variables."
+            )
         else:
             logger.error("Error: Unexpected solver status!")
         return None
@@ -204,13 +237,17 @@ class VisitationModel:
         return None
 
 
-def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInfo:
+def convert_smt_schedule(
+    visit: VisitationResult, layout: CodeLayout
+) -> ScheduleInfo:
     """
     convert the smt model result VisitationResult
     to ScheduleInfo for code layout
     """
 
-    def _build_time_schedule(visit_orders, ancillas, reverse: bool = False) -> Schedule:
+    def _build_time_schedule(
+        visit_orders, ancillas, reverse: bool = False
+    ) -> Schedule:
         schedule = Schedule([GateLayer([]) for _ in range(t_max + 1)])
         for ancilla, order in zip(ancillas, visit_orders):
             for idx, tick in enumerate(order):
@@ -228,12 +265,16 @@ def convert_smt_schedule(visit: VisitationResult, layout: CodeLayout) -> Schedul
     max_time_z = max(max(row) for row in visit.z_check_orders)
     t_max = max(max_time_x, max_time_z)
 
-    schedule_x = _build_time_schedule(visit.x_check_orders, layout.x_ancillas)
+    schedule_x = _build_time_schedule(
+        visit.x_check_orders, layout.x_ancillas
+    )
     schedule_z = _build_time_schedule(
         visit.z_check_orders, layout.z_ancillas, reverse=True
     )
 
     schedule = schedule_x.combine(schedule_z)
     return ScheduleInfo(
-        full_schedule=schedule, x_schedule=schedule_x, z_schedule=schedule_z
+        full_schedule=schedule,
+        x_schedule=schedule_x,
+        z_schedule=schedule_z,
     )

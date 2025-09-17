@@ -73,8 +73,12 @@ class CNOTGate:
 class GateLayer:
     """Container representing a single layer of CNOT gates."""
 
-    def __init__(self, gates: Optional[List[CNOTGate]] = None) -> None:
-        self._gates: List[CNOTGate] = list(gates) if gates is not None else []
+    def __init__(
+        self, gates: Optional[List[CNOTGate]] = None
+    ) -> None:
+        self._gates: List[CNOTGate] = (
+            list(gates) if gates is not None else []
+        )
 
     @property
     def gates(self):
@@ -112,7 +116,9 @@ class GateLayer:
         self._gates.extend(other._gates)
         return self
 
-    def __eq__(self, other: object) -> bool:  # pragma: no cover - trivial
+    def __eq__(
+        self, other: object
+    ) -> bool:  # pragma: no cover - trivial
         if not isinstance(other, GateLayer):
             return NotImplemented
         return sorted(self._gates) == sorted(other._gates)
@@ -124,7 +130,9 @@ class GateLayer:
     def qubits(self) -> List[Qubit]:
         """Return all qubits used in the layer."""
 
-        qubits = list(chain.from_iterable(gate.qubits for gate in self._gates))
+        qubits = list(
+            chain.from_iterable(gate.qubits for gate in self._gates)
+        )
         unique_qubits = set(qubits)
         assert len(unique_qubits) == 2 * len(self._gates), (
             f"Expected {2 * len(self._gates)} unique qubits, "
@@ -182,8 +190,12 @@ class GateLayer:
 class Schedule:
     """Ordered collection of :class:`GateLayer` objects."""
 
-    def __init__(self, layers: Optional[List[GateLayer]] = None) -> None:
-        self._layers: List[GateLayer] = list(layers) if layers is not None else []
+    def __init__(
+        self, layers: Optional[List[GateLayer]] = None
+    ) -> None:
+        self._layers: List[GateLayer] = (
+            list(layers) if layers is not None else []
+        )
 
     @property
     def layers(self) -> List[GateLayer]:
@@ -221,14 +233,18 @@ class Schedule:
         self._layers.extend(other._layers)
         return self
 
-    def __eq__(self, other: object) -> bool:  # pragma: no cover - trivial
+    def __eq__(
+        self, other: object
+    ) -> bool:  # pragma: no cover - trivial
         if not isinstance(other, Schedule):
             return NotImplemented
         return self._layers == other._layers
 
     def combine(self, other: "Schedule") -> "Schedule":
         """combine two layers followed same index rulers and return the new scheduler"""
-        return Schedule([sx + sz for sx, sz in zip(self._layers, other.layers)])
+        return Schedule(
+            [sx + sz for sx, sz in zip(self._layers, other.layers)]
+        )
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"Schedule({self._layers})"
@@ -240,14 +256,22 @@ class Schedule:
     @property
     def qubits(self) -> list[Qubit]:
         """return all qubits used in this scheduler"""
-        qubits = list(chain.from_iterable(layer.qubits for layer in self._layers))
+        qubits = list(
+            chain.from_iterable(
+                layer.qubits for layer in self._layers
+            )
+        )
         unique_qubits = list(set(qubits))
         return unique_qubits
 
     def to_qc(self) -> QuantumCircuit:
         """return a quantum circuit to represent this schedule"""
         qubits = self.qubits
-        qc = QuantumCircuit(max(qubits) + 1) if qubits else QuantumCircuit(1)
+        qc = (
+            QuantumCircuit(max(qubits) + 1)
+            if qubits
+            else QuantumCircuit(1)
+        )
         for layer in self._layers:
             layer.to_qc(qc)
         return qc
@@ -276,7 +300,9 @@ class Schedule:
     def from_dict(cls, data: dict) -> "Schedule":
         """Create a :class:`Schedule` from a dictionary."""
 
-        layers = [GateLayer.from_dict(d) for d in data.get("layers", [])]
+        layers = [
+            GateLayer.from_dict(d) for d in data.get("layers", [])
+        ]
         return cls(layers)
 
     def to_json(self) -> str:
@@ -304,7 +330,9 @@ class CodeLayout:
     def __post_init__(self):
         """check if qubits list overleaped"""
         assert (
-            len(self.x_ancillas) + len(self.z_ancillas) + len(self.data_qubits)
+            len(self.x_ancillas)
+            + len(self.z_ancillas)
+            + len(self.data_qubits)
         ) == len(set(self.all_qubits))
 
     @cached_property

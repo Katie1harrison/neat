@@ -10,9 +10,13 @@ from .geometry import DirectedLine
 class EdgePairPredicate(ABC):
     """Strategy interface for predicates over two directed edges."""
 
-    def __init__(self, edge1: DirectedLine, edge2: DirectedLine) -> None:
+    def __init__(
+        self, edge1: DirectedLine, edge2: DirectedLine
+    ) -> None:
         if edge1.is_int != edge2.is_int:
-            raise AssertionError("edeg1 and edge2 should have same type of Num.")
+            raise AssertionError(
+                "edeg1 and edge2 should have same type of Num."
+            )
         self.edge1 = edge1
         self.edge2 = edge2
 
@@ -148,10 +152,16 @@ class NoStrictCrossing(EdgePairPredicate):
             b1v = model.NewBoolVar("c1")
             b2v = model.NewBoolVar("c2")
             constraints.append(model.Add(c1_true).OnlyEnforceIf(b1v))
-            constraints.append(model.Add(c1_false).OnlyEnforceIf(b1v.Not()))
+            constraints.append(
+                model.Add(c1_false).OnlyEnforceIf(b1v.Not())
+            )
             constraints.append(model.Add(c2_true).OnlyEnforceIf(b2v))
-            constraints.append(model.Add(c2_false).OnlyEnforceIf(b2v.Not()))
-            constraints.append(model.AddBoolOr([b1v.Not(), b2v.Not()]))
+            constraints.append(
+                model.Add(c2_false).OnlyEnforceIf(b2v.Not())
+            )
+            constraints.append(
+                model.AddBoolOr([b1v.Not(), b2v.Not()])
+            )
 
         no_combo(a0 == b0, a0 != b0, a1 != b1, a1 == b1)
         no_combo(a1 == b1, a1 != b1, a0 != b0, a0 == b0)
@@ -176,7 +186,13 @@ class NoStrictCrossing(EdgePairPredicate):
             )
 
         return check(
-            self.edge1.x_start, self.edge1.x_end, self.edge2.x_start, self.edge2.x_end
+            self.edge1.x_start,
+            self.edge1.x_end,
+            self.edge2.x_start,
+            self.edge2.x_end,
         ) and check(
-            self.edge1.y_start, self.edge1.y_end, self.edge2.y_start, self.edge2.y_end
+            self.edge1.y_start,
+            self.edge1.y_end,
+            self.edge2.y_start,
+            self.edge2.y_end,
         )

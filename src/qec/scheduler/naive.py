@@ -22,7 +22,9 @@ def _collect_cnot_ops(
         indices = np.where(row == 1)[0]
         for idx in indices:
             control, target = (
-                (data_qubits[idx], ancilla) if reverse else (ancilla, data_qubits[idx])
+                (data_qubits[idx], ancilla)
+                if reverse
+                else (ancilla, data_qubits[idx])
             )
             ops.append(CNOTGate(control, target))
     return ops
@@ -36,7 +38,10 @@ def _create_schedule(cnot_ops: GateLayer) -> Schedule:
         used_qubits: Set[Qubit] = set()
         next_ops = GateLayer()
         for gate in remaining_ops:
-            if gate.control not in used_qubits and gate.target not in used_qubits:
+            if (
+                gate.control not in used_qubits
+                and gate.target not in used_qubits
+            ):
                 step_ops.append(gate)
                 used_qubits.update({gate.control, gate.target})
             else:
@@ -47,11 +52,17 @@ def _create_schedule(cnot_ops: GateLayer) -> Schedule:
 
 
 def naive_schedule(
-    x_check_matrix, z_check_matrix, x_ancillas, z_ancillas, data_qubits
+    x_check_matrix,
+    z_check_matrix,
+    x_ancillas,
+    z_ancillas,
+    data_qubits,
 ) -> Tuple[Schedule, Schedule]:
     """Naively schedule stabilizer measurements."""
 
-    cnot_ops_x = _collect_cnot_ops(x_check_matrix, x_ancillas, data_qubits)
+    cnot_ops_x = _collect_cnot_ops(
+        x_check_matrix, x_ancillas, data_qubits
+    )
     schedule_x = _create_schedule(cnot_ops_x)
 
     cnot_ops_z = _collect_cnot_ops(
