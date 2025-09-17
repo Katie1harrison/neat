@@ -1,3 +1,7 @@
+"""
+predicates over directed edges in a grid.
+"""
+
 from __future__ import annotations
 
 from abc import ABC, abstractmethod

@@ -56,12 +56,12 @@ class StimNoiseSimulator:
         if len(operators.shape) == 2:
             double_k, double_n = operators.shape
             return operators.reshape(2, double_k // 2, double_n)[1]
-        elif len(operators.shape) == 3:
+        if len(operators.shape) == 3:
             return operators[1]
-        else:
-            raise ValueError(
-                f"a wrong operators with shape={len(operators.shape)}"
-            )
+
+        raise ValueError(
+            f"a wrong operators with shape={len(operators.shape)}"
+        )
 
     def _initialize_circuit(self) -> None:
         self.circuit = Circuit()
@@ -317,7 +317,7 @@ class StimNoiseSimulator:
         successful_decodes = 0
         successful_decodes_logical = 0
 
-        K = matrices.observables_matrix.shape[0]
+        k = matrices.observables_matrix.shape[0]
 
         for i in range(self.config.shots):
             corr = bplsd.decode(syndrome_matrix[i])
@@ -337,8 +337,8 @@ class StimNoiseSimulator:
             self.config.shots - successful_decodes
         ) / self.config.shots
         ler = (
-            (self.config.shots) * K - successful_decodes_logical
-        ) / ((self.config.shots) * K)
+            (self.config.shots) * k - successful_decodes_logical
+        ) / ((self.config.shots) * k)
         logger.info(
             "Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler
         )

@@ -179,6 +179,24 @@ class VisitationModel:
 
     # ------------------------------------------------------------------
     # Solving utilities
+    def _build_solution(self, solver) -> VisitationResult:
+        """Extract a VisitationResult from a solved model."""
+        assert self.model is not None
+        assert self._x_orders is not None
+        assert self._z_orders is not None
+
+        x_orders = [
+            [solver.Value(var) for var in row]
+            for row in self._x_orders
+        ]
+        z_orders = [
+            [solver.Value(var) for var in row]
+            for row in self._z_orders
+        ]
+        return VisitationResult(
+            x_check_orders=x_orders, z_check_orders=z_orders
+        )
+
     def solve(
         self, depth_limit: int, max_seconds: int
     ) -> Optional[VisitationResult]:
@@ -194,16 +212,7 @@ class VisitationModel:
             logger.info(
                 f"Perfect Solution for T_max = {self.depth_limit}:"
             )
-            return VisitationResult(
-                x_check_orders=[
-                    [solver.Value(d) for d in ancilla]
-                    for ancilla in self._x_orders
-                ],
-                z_check_orders=[
-                    [solver.Value(d) for d in ancilla]
-                    for ancilla in self._z_orders
-                ],
-            )
+            return self._build_solution(solver)
         if status == cp_model.INFEASIBLE:
             logger.critical(
                 "No solution exists! (no timeout problem)"

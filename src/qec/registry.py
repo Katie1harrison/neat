@@ -1,4 +1,7 @@
-# tools/registry.py
+"""
+registry for QECC factories.
+"""
+
 import inspect
 from pathlib import Path
 

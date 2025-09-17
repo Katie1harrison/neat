@@ -378,12 +378,14 @@ class GridSolution:
             "collapsible_groups": self.groups,
             "config": asdict(self.cfg),
         }
-        Path(path).write_text(json.dumps(data, indent=2))
+        Path(path).write_text(
+            json.dumps(data, indent=2), encoding="utf-8"
+        )
 
     @classmethod
     def from_json(cls, path: Union[str, Path]) -> "GridSolution":
         """Load a GridSolution from JSON."""
-        data = json.loads(Path(path).read_text())
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
         cfg = ModelConfig.from_dict(data.get("config", {}))
         edge_sets = [EdgeSet(**es) for es in data["edge_sets"]]
         coords = {int(k): tuple(v) for k, v in data["coords"].items()}
