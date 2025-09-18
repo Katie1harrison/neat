@@ -20,6 +20,27 @@ class AtomLocations:
     data_locations: List[Tuple[int, int]]
     x_visit_locations: List[List[Tuple[int, int]]]
     z_visit_locations: List[List[Tuple[int, int]]]
+    light: List[bool]
+
+    def __post_init__(self):
+        assert len(self.x_visit_locations) > 0
+        assert len(self.z_visit_locations) > 0
+        assert (
+            len(self.x_visit_locations[0])
+            == len(self.z_visit_locations[0])
+            == self.depth
+        )
+
+    # TODO: add verify method to check if finish a schedule
+    @property
+    def depth(self) -> int:
+        """Return the depth of the visit locations."""
+        return len(self.light)
+
+    @property
+    def num_data_qubits(self) -> int:
+        """Return the number of data qubits."""
+        return len(self.data_locations)
 
 
 class AtomVisitationModel(VisitationModel):
@@ -90,6 +111,11 @@ class AtomVisitationModel(VisitationModel):
             for z_ancilla in range(len(self.z_checks))
         ]
 
+        self._lights = [
+            self.model.NewBoolVar(f"light_{i}")
+            for i in range(self.depth_limit)
+        ]
+
     def _break_grid_symmetry(self):
         """Break grid symmetry by centering qubit distribution."""
         double_x_center = self.bound.xmin + self.bound.xmax
@@ -118,45 +144,78 @@ class AtomVisitationModel(VisitationModel):
     def _link_location_constraints(self) -> None:
         """Link data qubit positions to ancilla visit locations at each time."""
 
+        # unify X/Z handling
+        families = [
+            (self._x_orders, self._x_visit_locs),
+            (self._z_orders, self._z_visit_locs),
+        ]
         for t in range(self.depth_limit):
-            for qubit in range(self.num_data_qubits):
-                for x, x_loc in enumerate(self._x_visit_locs):
-                    flag = self.model.NewBoolVar(
-                        f"x_{x}_d{qubit}_t{t}"
-                    )
-                    # flag <==> x ancilla visit data qubit now
-                    self.model.Add(
-                        self._x_orders[x][qubit] == t
-                    ).OnlyEnforceIf(flag)
-                    self.model.Add(
-                        self._x_orders[x][qubit] != t
-                    ).OnlyEnforceIf(flag.Not())
-                    # flag <==> x ancilla loc at data qubit loc now
-                    self.model.Add(
-                        self._qubit_locs[qubit][0] == x_loc[t][0]
-                    ).OnlyEnforceIf(flag)
-                    self.model.Add(
-                        self._qubit_locs[qubit][1] == x_loc[t][1]
-                    ).OnlyEnforceIf(flag)
+            for q, (qx, qy) in enumerate(self._qubit_locs):
+                # ancilla a applies a gate to qubit q exactly
+                # when it is at that qubit’s location
+                # and the control light is active,
+                # and the schedule records this time.
+                q_idx = self.bound.encoder_idx(self.model, qx, qy)
 
-                for z, z_loc in enumerate(self._z_visit_locs):
-                    flag = self.model.NewBoolVar(
-                        f"z_{z}_d{qubit}_t{t}"
-                    )
+                for orders, visit_locs in families:
+                    for a, locs in enumerate(visit_locs):
+                        # Bool: iif ancilla a visits qubit q at time t ?
+                        on_t = self.model.NewBoolVar(
+                            f"{a}_on_{q}_t{t}"
+                        )
+                        # Bool: iif applying the gate (a,q) at time t ?
+                        apply_t = self.model.NewBoolVar(
+                            f"apply_{a}_{q}_t{t}"
+                        )
 
-                    self.model.Add(
-                        self._z_orders[z][qubit] == t
-                    ).OnlyEnforceIf(flag)
-                    self.model.Add(
-                        self._z_orders[z][qubit] != t
-                    ).OnlyEnforceIf(flag.Not())
+                        # on_t <=> ancilla a visits qubit q at time t
+                        a_idx = self.bound.encoder_idx(
+                            self.model, locs[t][0], locs[t][1]
+                        )
+                        self.model.Add(a_idx == q_idx).OnlyEnforceIf(
+                            on_t
+                        )
+                        self.model.Add(a_idx != q_idx).OnlyEnforceIf(
+                            on_t.Not()
+                        )
 
-                    self.model.Add(
-                        self._qubit_locs[qubit][0] == z_loc[t][0]
-                    ).OnlyEnforceIf(flag)
-                    self.model.Add(
-                        self._qubit_locs[qubit][1] == z_loc[t][1]
-                    ).OnlyEnforceIf(flag)
+                        # apply_t <=> orders[a][q] == t
+                        # (ancilla a applies to qubit q at time t)
+                        apply_t = self.model.NewBoolVar(
+                            f"apply_{a}_{q}_t{t}"
+                        )
+                        self.model.Add(
+                            orders[a][q] == t
+                        ).OnlyEnforceIf(apply_t)
+                        self.model.Add(
+                            orders[a][q] != t
+                        ).OnlyEnforceIf(apply_t.Not())
+
+                        # Equivalence: apply_t  <=>  (on_t AND light[t])
+                        # (on_t ∧ light[t]) => apply_t
+                        # i.e. ~on_t OR ~light[t] OR apply_t
+                        self.model.AddBoolOr(
+                            [
+                                on_t.Not(),
+                                self._lights[t].Not(),
+                                apply_t,
+                            ]
+                        )
+                        # apply_t => on_t  and  apply_t => light[t]
+                        self.model.AddImplication(apply_t, on_t)
+                        self.model.AddImplication(
+                            apply_t, self._lights[t]
+                        )
+
+                        # light[t] & ~apply_t => ~on_t
+                        # redundant for correctness, but it can help tighten the model
+                        self.model.AddBoolOr(
+                            [
+                                self._lights[t].Not(),
+                                apply_t,
+                                on_t.Not(),
+                            ]
+                        )
 
     def _add_locations_constraints(self) -> None:
         """Ensure each data qubit occupies a unique coordinate."""
@@ -255,5 +314,6 @@ class AtomVisitationModel(VisitationModel):
                 ]
                 for pic in self._z_visit_locs
             ],
+            light=[solver.value(lit) == 1 for lit in self._lights],
         )
         return (visit, locs)
