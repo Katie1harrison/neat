@@ -29,7 +29,9 @@ class StimNoiseSimulator:
         logical_ops: FieldArray,
         config: Optional[DecoderConfig] = None,
     ) -> None:
-        """Initialize the simulator for a given code layout and logical operators."""
+        """
+        Initialize the simulator for a given code layout and logical operators.
+        """
 
         # there are two different kind of return type
         # for qldpc.CSSCode.get_logical_ops()
@@ -43,12 +45,39 @@ class StimNoiseSimulator:
 
         self.config: DecoderConfig = config or DecoderConfig()
 
-        self.circuit: Optional[Circuit] = None
+        self._z_ancilla_index = {
+            ancilla: (
+                0,
+                self.layout.num_z_ancilla
+                - 1
+                - ancilla % self.layout.num_z_ancilla,
+            )
+            for ancilla in self.layout.z_ancillas
+        }
+        self._x_ancilla_index = {
+            ancilla: (
+                1,
+                self.layout.num_x_ancilla
+                - 1
+                - ancilla % self.layout.num_x_ancilla,
+            )
+            for ancilla in self.layout.x_ancillas
+        }
+
+        self._circuit: Optional[Circuit] = None
 
         logger.debug(
             "Initialized StimNoiseSimulator with {} qubits",
             self.layout.num_qubits,
         )
+
+    @property
+    def circuit(self):
+        """Return the constructed stim circuit."""
+        assert (
+            self._circuit is not None
+        ), "circuit is not be constructed"
+        return self._circuit
 
     def _extract_z_operators(
         self, operators: FieldArray
@@ -64,14 +93,14 @@ class StimNoiseSimulator:
         )
 
     def _initialize_circuit(self) -> None:
-        self.circuit = Circuit()
-        self.circuit.append("R", self.layout.all_qubits)
-        self.circuit.append(
+        self._circuit = Circuit()
+        self._circuit.append("R", self.layout.all_qubits)
+        self._circuit.append(
             "X_ERROR",
             self.layout.data_qubits,
             self.config.initial_error,
         )
-        self.circuit.append("TICK")
+        self._circuit.append("TICK")
 
     def _build_stabilizer_measurement_circuit(
         self, schedule: Schedule, circuit: Circuit
@@ -118,20 +147,16 @@ class StimNoiseSimulator:
     def _add_z_detectors(self, circuit: Circuit) -> None:
         """Append only Z detectors to ``circuit``."""
         detector_shift = 0
-        z_detector_flag = 0
 
         for ancilla in self.layout.ancillas[::-1]:
             detector_shift -= 1
-            if ancilla in self.layout.z_ancillas:
-                local_index = (
-                    self.layout.num_x_ancilla
-                    - 1
-                    - ancilla % self.layout.num_x_ancilla
-                )
+            idx = self._z_ancilla_index.get(ancilla)
+            if idx:
+                detector_flag, local_index = idx
                 circuit.append(
                     "DETECTOR",
                     [target_rec(detector_shift)],
-                    [z_detector_flag, local_index, 0],
+                    [detector_flag, local_index, 0],
                 )
                 # Problem: check the z_detector_flag here
 
@@ -140,40 +165,23 @@ class StimNoiseSimulator:
         detector_shift = 0
         for ancilla in self.layout.ancillas[::-1]:
             detector_shift -= 1
-            if ancilla in self.layout.z_ancillas:
-                z_detector_flag = 0
-                local_index = (
-                    self.layout.num_z_ancilla
-                    - 1
-                    - ancilla % self.layout.num_z_ancilla
-                )
-                circuit.append(
-                    "DETECTOR",
-                    [
-                        target_rec(detector_shift),
-                        target_rec(
-                            detector_shift - self.layout.num_ancilla
-                        ),
-                    ],
-                    [z_detector_flag, local_index, 0],
-                )
-            elif ancilla in self.layout.x_ancillas:
-                x_detector_flag = 1
-                local_index = (
-                    self.layout.num_x_ancilla
-                    - 1
-                    - ancilla % self.layout.num_x_ancilla
-                )
-                circuit.append(
-                    "DETECTOR",
-                    [
-                        target_rec(detector_shift),
-                        target_rec(
-                            detector_shift - self.layout.num_ancilla
-                        ),
-                    ],
-                    [x_detector_flag, local_index, 0],
-                )
+            idx = self._z_ancilla_index.get(ancilla)
+            if idx is None:
+                idx = self._x_ancilla_index.get(ancilla)
+                if idx is None:
+                    continue
+
+            detector_flag, local_index = idx
+            circuit.append(
+                "DETECTOR",
+                [
+                    target_rec(detector_shift),
+                    target_rec(
+                        detector_shift - self.layout.num_ancilla
+                    ),
+                ],
+                [detector_flag, local_index, 0],
+            )
 
     def _build_repeat_block(self, schedule: Schedule) -> Circuit:
         repeat_block = Circuit()
@@ -203,7 +211,8 @@ class StimNoiseSimulator:
             for i in range(self.layout.num_qubits)
         ]
         for i, qubit in enumerate(self.layout.all_qubits):
-            if qubit in self.layout.z_ancillas:
+            z_index = self._z_ancilla_index.get(qubit)
+            if z_index:
                 record_targets = [target_rec(detector_shift_list[i])]
 
                 # one stabilizer check - many data qubits
@@ -218,12 +227,7 @@ class StimNoiseSimulator:
                             ]
                         )
                     )
-                local_index = (
-                    self.layout.num_z_ancilla
-                    - 1
-                    - qubit % self.layout.num_z_ancilla
-                )
-                z_detector_flag = 0
+                z_detector_flag, local_index = z_index
                 circuit.append(
                     "DETECTOR",
                     record_targets,
@@ -248,19 +252,19 @@ class StimNoiseSimulator:
 
         self._initialize_circuit()
         self._build_stabilizer_measurement_circuit(
-            schedule=schedule, circuit=self.circuit
+            schedule=schedule, circuit=self._circuit
         )
 
-        self._add_z_detectors(self.circuit)
+        self._add_z_detectors(self._circuit)
 
         repeat_block = self._build_repeat_block(schedule=schedule)
 
-        self.circuit.append(
+        self._circuit.append(
             CircuitRepeatBlock(self.config.repeat_time, repeat_block)
         )
 
         detector_shift_list = self._add_data_measurements(
-            circuit=self.circuit, schedule=schedule
+            circuit=self._circuit, schedule=schedule
         )
 
         for i, z_operator in enumerate(self.z_operators):
@@ -275,7 +279,7 @@ class StimNoiseSimulator:
                     record_targets.append(
                         target_rec(detector_shift_list[i])
                     )
-            self.circuit.append(
+            self._circuit.append(
                 CircuitInstruction(
                     "OBSERVABLE_INCLUDE", record_targets, [i]
                 )
@@ -283,22 +287,22 @@ class StimNoiseSimulator:
 
         logger.debug(
             "Finished building circuit with {} instructions",
-            len(self.circuit),
+            len(self._circuit),
         )
 
     def _decode(self) -> Tuple[float, float]:
-        if not self.circuit:
+        if not self._circuit:
             raise ValueError("circuit is not be constructed")
 
         logger.debug("Decoding {} shots", self.config.shots)
 
-        sampler = self.circuit.compile_detector_sampler()
+        sampler = self._circuit.compile_detector_sampler()
 
         syndrome_matrix, actual_observables = sampler.sample(
             shots=self.config.shots, separate_observables=True
         )
 
-        model = self.circuit.detector_error_model()
+        model = self._circuit.detector_error_model()
 
         matrices = detector_error_model_to_check_matrices(
             model, allow_undecomposed_hyperedges=True

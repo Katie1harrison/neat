@@ -201,7 +201,9 @@ class VisitationModel:
         self, depth_limit: int, max_seconds: int
     ) -> Optional[VisitationResult]:
         """Build and solve the model with ``depth_limit`` within ``max_seconds``."""
-        logger.info(f"try solve the schedule within {max_seconds}s using T_max={depth_limit}")
+        logger.info(
+            f"try solve the schedule within {max_seconds}s using T_max={depth_limit}"
+        )
 
         self._build_model(depth_limit)
 

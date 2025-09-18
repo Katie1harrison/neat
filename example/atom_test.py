@@ -5,6 +5,7 @@ from datetime import datetime
 from loguru import logger
 from qldpc import codes
 from sympy import symbols
+
 from qec.atom_compiler import AtomVisitationModel
 from qec.grid import Bounds, NoStrictCrossing
 
@@ -25,7 +26,7 @@ if __name__ == "__main__":
     )
 
     timeout = 300  # seconds
-    
+
     d_min = 6
     d_max = 360
     while d_min < d_max:
@@ -39,4 +40,3 @@ if __name__ == "__main__":
             logger.info(f"No solution with depth {d_mid}")
             d_min = d_mid + 1
     logger.info(f"Optimal depth: {d_min}")
-            
