@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import List, Optional
 
 from loguru import logger
@@ -31,19 +32,35 @@ class VisitationModel:
     def __init__(self, x_checks, z_checks) -> None:
         """Store parity-check matrices without building the solver model."""
 
-        self.x_checks = x_checks
-        self.z_checks = z_checks
+        self._x_checks = x_checks
+        self._z_checks = z_checks
 
         # Placeholders populated when ``solve`` is invoked
         self.model: cp_model.CpModel | None = None
         self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
 
-    @property
+    @cached_property
     def num_data_qubits(self) -> int:
         """return the data qubits number"""
-        assert len(self.x_checks[0]) == len(self.z_checks[0])
-        return len(self.x_checks[0])
+        assert len(self._x_checks[0]) == len(self._z_checks[0])
+        return len(self._x_checks[0])
+
+    @cached_property
+    def x_ancilla_active(self):
+        """return the x ancilla active data qubits"""
+        return [
+            [q for q, val in enumerate(row) if val]
+            for row in self._x_checks
+        ]
+
+    @cached_property
+    def z_ancilla_active(self):
+        """return the x ancilla active data qubits"""
+        return [
+            [q for q, val in enumerate(row) if val]
+            for row in self._z_checks
+        ]
 
     # ------------------------------------------------------------------
     # Model construction helpers
@@ -52,16 +69,16 @@ class VisitationModel:
 
         self.depth_limit = depth_limit
         self.model = cp_model.CpModel()
-        self._x_orders = self._create_variables(self.x_checks, "X")
-        self._z_orders = self._create_variables(self.z_checks, "Z")
+        self._x_orders = self._create_variables(self._x_checks, "X")
+        self._z_orders = self._create_variables(self._z_checks, "Z")
 
-        self._apply_check_matrix(self.x_checks, self._x_orders)
-        self._apply_check_matrix(self.z_checks, self._z_orders)
+        self._apply_check_matrix(self._x_checks, self._x_orders)
+        self._apply_check_matrix(self._z_checks, self._z_orders)
         self._break_symmetry()
 
         self._add_data_qubit_constraints()
-        self._add_ancilla_constraints(self.x_checks, self._x_orders)
-        self._add_ancilla_constraints(self.z_checks, self._z_orders)
+        self._add_ancilla_constraints(self._x_checks, self._x_orders)
+        self._add_ancilla_constraints(self._z_checks, self._z_orders)
         self._add_commutation_constraints()
 
     def _create_variables(self, matrix, prefix):
@@ -90,11 +107,11 @@ class VisitationModel:
     def _break_symmetry(self):
         """Break symmetry sum checks."""
         activates = []
-        for x_ancilla, row in enumerate(self.x_checks):
+        for x_ancilla, row in enumerate(self._x_checks):
             for data, val in enumerate(row):
                 if val:
                     activates.append(self._x_orders[x_ancilla][data])
-        for z_ancilla, row in enumerate(self.z_checks):
+        for z_ancilla, row in enumerate(self._z_checks):
             for data, val in enumerate(row):
                 if val:
                     activates.append(self._z_orders[z_ancilla][data])
@@ -103,17 +120,31 @@ class VisitationModel:
             <= (self.depth_limit - 1) * len(activates)
         )
 
+        idx, qubits = max(
+            enumerate(self.x_ancilla_active), key=lambda x: len(x[1])
+        )
+        self.model.AddMinEquality(
+            0, [self._x_orders[idx][q] for q in qubits]
+        )
+
+        idx, qubits = max(
+            enumerate(self.z_ancilla_active), key=lambda x: len(x[1])
+        )
+        self.model.AddMinEquality(
+            0, [self._z_orders[idx][q] for q in qubits]
+        )
+
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""
         for qubit in range(self.num_data_qubits):
             active_times = [
                 self._x_orders[x][qubit]
-                for x in range(len(self.x_checks))
-                if self.x_checks[x][qubit]
+                for x in range(len(self._x_checks))
+                if self._x_checks[x][qubit]
             ] + [
                 self._z_orders[z][qubit]
-                for z in range(len(self.z_checks))
-                if self.z_checks[z][qubit]
+                for z in range(len(self._z_checks))
+                if self._z_checks[z][qubit]
             ]
             if len(active_times) > 1:
                 logger.debug(
@@ -137,8 +168,8 @@ class VisitationModel:
 
     def _add_commutation_constraints(self):
         """Require overlapping X/Z checks to commute on shared data qubits."""
-        for x_ancilla, x_row in enumerate(self.x_checks):
-            for z_ancilla, z_row in enumerate(self.z_checks):
+        for x_ancilla, x_row in enumerate(self._x_checks):
+            for z_ancilla, z_row in enumerate(self._z_checks):
                 overlap = [
                     d
                     for d, (x, z) in enumerate(zip(x_row, z_row))
@@ -209,6 +240,9 @@ class VisitationModel:
 
         solver = cp_model.CpSolver()
         solver.parameters.max_time_in_seconds = max_seconds
+        solver.parameters.cp_model_presolve = True
+        solver.parameters.symmetry_level = 2
+
         status = solver.Solve(self.model)
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             logger.info(

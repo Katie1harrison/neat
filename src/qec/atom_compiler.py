@@ -5,7 +5,7 @@ add location variables and constraints to visitation model
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List, Tuple, Type
+from typing import List, Optional, Tuple, Type
 
 from ortools.sat.python import cp_model
 
@@ -57,9 +57,16 @@ class AtomVisitationModel(VisitationModel):
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate
 
-        self._qubit_locs = None
-        self._x_visit_locs = None
-        self._z_visit_locs = None
+        self._qubit_locs: Optional[
+            List[Tuple[cp_model.IntVar, cp_model.IntVar]]
+        ] = None
+        self._x_visit_locs: Optional[
+            List[List[Tuple[cp_model.IntVar, cp_model.IntVar]]]
+        ] = None
+        self._z_visit_locs: Optional[
+            List[List[Tuple[cp_model.IntVar, cp_model.IntVar]]]
+        ] = None
+        self._lights: Optional[List[cp_model.BoolVarT]] = None
 
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
@@ -93,7 +100,7 @@ class AtomVisitationModel(VisitationModel):
                 )
                 for t in range(self.depth_limit)
             ]
-            for x_ancilla in range(len(self.x_checks))
+            for x_ancilla in range(len(self._x_checks))
         ]
 
         self._z_visit_locs = [
@@ -108,7 +115,7 @@ class AtomVisitationModel(VisitationModel):
                 )
                 for t in range(self.depth_limit)
             ]
-            for z_ancilla in range(len(self.z_checks))
+            for z_ancilla in range(len(self._z_checks))
         ]
 
         self._lights = [
