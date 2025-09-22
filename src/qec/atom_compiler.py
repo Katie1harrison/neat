@@ -10,7 +10,7 @@ from typing import List, Optional, Tuple, Type
 from ortools.sat.python import cp_model
 
 from qec.grid import Bounds, DirectedLine, EdgePairPredicate
-from qec.scheduler import VisitationModel
+from qec.scheduler import VisitationModel, max_row_column_weight
 
 
 @dataclass
@@ -67,6 +67,10 @@ class AtomVisitationModel(VisitationModel):
             List[List[Tuple[cp_model.IntVar, cp_model.IntVar]]]
         ] = None
         self._lights: Optional[List[cp_model.BoolVarT]] = None
+
+        row_x, col_x = max_row_column_weight(self._x_checks)
+        row_z, col_z = max_row_column_weight(self._z_checks)
+        self.min_depth: int = max(row_x, col_x, row_z, col_z)
 
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
@@ -147,6 +151,24 @@ class AtomVisitationModel(VisitationModel):
         self.model.Add(
             double_sum_y >= double_sum_x
         )  # break 90 degree rotation
+
+        self.model.AddMaxEquality(
+            self.bound.ymax - 1, [loc[1] for loc in self._qubit_locs]
+        )
+        self.model.AddMinEquality(
+            self.bound.ymin + 1, [loc[1] for loc in self._qubit_locs]
+        )
+
+        self.model.AddMaxEquality(
+            self.bound.xmax - 1, [loc[0] for loc in self._qubit_locs]
+        )
+        self.model.AddMinEquality(
+            self.bound.xmin + 1, [loc[0] for loc in self._qubit_locs]
+        )
+
+        self.model.Add(self._lights[0] == 1)
+        self.model.Add(self._lights[-1] == 1)
+        self.model.Add(sum(self._lights) >= self.min_depth)
 
     def _link_location_constraints(self) -> None:
         """Link data qubit positions to ancilla visit locations at each time."""
