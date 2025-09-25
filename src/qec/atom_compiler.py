@@ -129,42 +129,192 @@ class AtomVisitationModel(VisitationModel):
 
     def _break_grid_symmetry(self):
         """Break grid symmetry by centering qubit distribution."""
-        double_x_center = self.bound.xmin + self.bound.xmax
-        double_y_center = self.bound.ymin + self.bound.ymax
 
-        double_sum_x = (
-            2 * sum(loc[0] for loc in self._qubit_locs)
-            - len(self._qubit_locs) * double_x_center
+        def _concat_xy(pairs):
+            out = []
+            for xi, yi in pairs:
+                out += [xi, yi]
+            return out
+
+        def _build_doubled_vars():
+            """
+            Build doubled variables X=2x, Y=2y (IntVars).
+            Keeps everything integral even if center is half-integer.
+            """
+            pairs2 = []
+            for i, (x, y) in enumerate(self._qubit_locs):
+                X = self.model.NewIntVar(
+                    2 * self.bound.xmin,
+                    2 * self.bound.xmax,
+                    f"X2_{i}",
+                )
+                Y = self.model.NewIntVar(
+                    2 * self.bound.ymin,
+                    2 * self.bound.ymax,
+                    f"Y2_{i}",
+                )
+                self.model.Add(X == 2 * x)
+                self.model.Add(Y == 2 * y)
+                pairs2.append((X, Y))
+            return pairs2
+
+        def _apply_transform_matrix(pairs2, CX2, CY2, M, name):
+            """
+            Apply p' = c + M (p - c) around center c = (CX2/2, CY2/2) in doubled coords.
+            pairs2: list of (X,Y) IntVars, X=2x, Y=2y
+            CX2, CY2: ints (xmin + xmax), (ymin + ymax)
+            M: (a,b,c,d) with entries in {-1,0,1}
+            """
+            a, b, c, d = M
+            out = []
+            for i, (X, Y) in enumerate(pairs2):
+                Xp = self.model.NewIntVar(
+                    2 * self.bound.xmin,
+                    2 * self.bound.xmax,
+                    f"{name}_X_{i}",
+                )
+                Yp = self.model.NewIntVar(
+                    2 * self.bound.ymin,
+                    2 * self.bound.ymax,
+                    f"{name}_Y_{i}",
+                )
+                # (X' - CX2) = a*(X - CX2) + b*(Y - CY2)
+                self.model.Add(
+                    Xp == a * X + b * Y + CX2 - a * CX2 - b * CY2
+                )
+                # (Y' - CY2) = c*(X - CX2) + d*(Y - CY2)
+                self.model.Add(
+                    Yp == c * X + d * Y + CY2 - c * CX2 - d * CY2
+                )
+                out.append((Xp, Yp))
+            return out
+
+        def add_lex_leq(model, lhs, rhs, name="lex"):
+            """
+            Enforce [lhs] <=_lex [rhs] without using AddLexLessOrEqual.
+            Works for IntVar / LinearExpr lists.
+
+            Idea:
+            prefix[i] == True  <=>  all lhs[:i] == rhs[:i]
+            If prefix[i] is True, force lhs[i] <= rhs[i].
+            Then update prefix[i+1] <-> prefix[i] & (lhs[i] == rhs[i]).
+            """
+            assert len(lhs) == len(rhs)
+            n = len(lhs)
+
+            # prefix[0] = True (all-zero-length prefix equal)
+            prefix = [
+                model.NewBoolVar(f"{name}_pref_{i}")
+                for i in range(n + 1)
+            ]
+            model.Add(prefix[0] == 1)
+
+            for i in range(n):
+                # If all previous components equal, current must satisfy <=
+                model.Add(lhs[i] <= rhs[i]).OnlyEnforceIf(prefix[i])
+
+                # eq_i  <->  lhs[i] == rhs[i]
+                eq_i = model.NewBoolVar(f"{name}_eq_{i}")
+                model.Add(lhs[i] == rhs[i]).OnlyEnforceIf(eq_i)
+                model.Add(lhs[i] != rhs[i]).OnlyEnforceIf(eq_i.Not())
+
+                # prefix[i+1] <-> prefix[i] & eq_i
+                model.AddBoolAnd([prefix[i], eq_i]).OnlyEnforceIf(
+                    prefix[i + 1]
+                )
+                model.AddImplication(prefix[i + 1], prefix[i])
+                model.AddImplication(prefix[i + 1], eq_i)
+
+            # (Optional) Return whether the vectors are fully equal.
+            return prefix[-1]
+
+        def add_d4_lex_leader_about_center():
+            """
+            Enforce that the original vector (2x,2y) is lexicographically
+            <= all its D4 transforms
+            about the rectangle center. This keeps exactly one orientation
+            per D4 orbit
+            without excluding any valid unlabeled solution.
+            """
+            # doubled center constants (always integers)
+            CX2 = self.bound.xmin + self.bound.xmax  # = 2*cx
+            CY2 = self.bound.ymin + self.bound.ymax  # = 2*cy
+
+            # original doubled variables
+            pairs2 = _build_doubled_vars()
+            V2 = _concat_xy(pairs2)
+            # --- D4 lex-leader about the rectangle center (matrix-based,
+            # doubled coords) ---
+
+            # 2x2 matrices for D4 (rotations + reflections)
+            MATS = {
+                # "R0":    ( 1,  0,  0,  1),
+                "R90": (0, -1, 1, 0),
+                "R180": (-1, 0, 0, -1),
+                "R270": (0, 1, -1, 0),
+                "RefX": (
+                    1,
+                    0,
+                    0,
+                    -1,
+                ),  # reflect across horizontal axis through center
+                "RefY": (
+                    -1,
+                    0,
+                    0,
+                    1,
+                ),  # reflect across vertical axis through center
+                "RefD1": (
+                    0,
+                    1,
+                    1,
+                    0,
+                ),  # reflect across y=x through center
+                "RefD2": (
+                    0,
+                    -1,
+                    -1,
+                    0,
+                ),  # reflect across y=-x through center
+            }
+
+            # compare to each non-identity transform
+            for name, M in MATS.items():
+                V2_g = _concat_xy(
+                    _apply_transform_matrix(pairs2, CX2, CY2, M, name)
+                )
+                add_lex_leq(self.model, V2, V2_g, name=f"lex_{name}")
+
+            # (Optional) remove label/permutation symmetry among
+            # indistinguishable points:
+            # for i in range(len(self._qubit_locs) - 1):
+            #     xi, yi = self._qubit_locs[i]
+            #     xj, yj = self._qubit_locs[i+1]
+            #     self.model.AddLexLessOrEqual([xi, yi], [xj, yj])
+
+        add_d4_lex_leader_about_center()
+        # Collect all coordinates
+        x_coords = [loc[0] for loc in self._qubit_locs]
+        y_coords = [loc[1] for loc in self._qubit_locs]
+
+        # Create variables for max and min
+        min_x = self.model.NewIntVar(
+            self.bound.ymin, self.bound.ymax, "min_x"
         )
-        double_sum_y = (
-            2 * sum(loc[1] for loc in self._qubit_locs)
-            - len(self._qubit_locs) * double_y_center
+        min_y = self.model.NewIntVar(
+            self.bound.ymin, self.bound.ymax, "min_y"
         )
 
-        # Horizontal reflection：（Sx, Sy） - > (-Sx, Sy)
-        # Vertical reflection: （Sx, Sy） - > (Sx, -Sy)
-        # 90 degree rotation: （Sx, Sy） - > (-Sy, Sx)
-        self.model.Add(
-            double_sum_x >= 0
-        )  # break horizontal reflection
-        self.model.Add(double_sum_y >= 0)  # break vertical reflection
-        self.model.Add(
-            double_sum_y >= double_sum_x
-        )  # break 90 degree rotation
+        # max_y == max(y_coords), min_y == min(y_coords)
+        self.model.AddMinEquality(min_x, x_coords)
+        self.model.AddMinEquality(min_y, y_coords)
 
-        self.model.AddMaxEquality(
-            self.bound.ymax - 1, [loc[1] for loc in self._qubit_locs]
-        )
-        self.model.AddMinEquality(
-            self.bound.ymin + 1, [loc[1] for loc in self._qubit_locs]
-        )
+        # Constrain relative to bounds
+        self.model.Add(min_x >= self.bound.xmin + 1)
+        self.model.Add(min_y >= self.bound.ymin + 1)
 
-        self.model.AddMaxEquality(
-            self.bound.xmax - 1, [loc[0] for loc in self._qubit_locs]
-        )
-        self.model.AddMinEquality(
-            self.bound.xmin + 1, [loc[0] for loc in self._qubit_locs]
-        )
+        self.model.AddMaxEquality(self.bound.xmax - 1, x_coords)
+        self.model.AddMaxEquality(self.bound.ymax - 1, y_coords)
 
         self.model.Add(self._lights[0] == 1)
         self.model.Add(self._lights[-1] == 1)
@@ -346,3 +496,8 @@ class AtomVisitationModel(VisitationModel):
             light=[solver.value(lit) == 1 for lit in self._lights],
         )
         return (visit, locs)
+
+    def _build_solver(self, max_seconds) -> cp_model.CpSolver:
+        solver = super()._build_solver(max_seconds)
+        solver.parameters.search_branching = cp_model.LP_SEARCH
+        return solver

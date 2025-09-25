@@ -228,6 +228,14 @@ class VisitationModel:
             x_check_orders=x_orders, z_check_orders=z_orders
         )
 
+    def _build_solver(self, max_seconds: int) -> cp_model.CpSolver:
+        solver = cp_model.CpSolver()
+        solver.parameters.max_time_in_seconds = max_seconds
+        solver.parameters.cp_model_presolve = True
+        solver.parameters.enumerate_all_solutions = False
+        solver.parameters.symmetry_level = 2
+        return solver
+
     def solve(
         self, depth_limit: int, max_seconds: int
     ) -> Optional[VisitationResult]:
@@ -237,13 +245,9 @@ class VisitationModel:
         )
 
         self._build_model(depth_limit)
-
-        solver = cp_model.CpSolver()
-        solver.parameters.max_time_in_seconds = max_seconds
-        solver.parameters.cp_model_presolve = True
-        solver.parameters.symmetry_level = 2
-
+        solver = self._build_solver(max_seconds)
         status = solver.Solve(self.model)
+
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
             logger.info(
                 f"Perfect Solution for T_max = {self.depth_limit}:"
