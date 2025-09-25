@@ -15,6 +15,7 @@ from .predicates import (
     ParallelAnyDir,
     ParallelSameDir,
 )
+from .symmetry import MATS, apply_transform_matrix
 
 __all__ = [
     "DirectedEdge",
@@ -30,4 +31,6 @@ __all__ = [
     "GridEdgeSMT",
     "GridSolution",
     "ModelConfig",
+    "apply_transform_matrix",
+    "MATS",
 ]

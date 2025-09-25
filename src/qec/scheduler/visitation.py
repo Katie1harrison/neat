@@ -9,6 +9,8 @@ from typing import List, Optional
 from loguru import logger
 from ortools.sat.python import cp_model
 
+from qec.sat import add_lex_leq
+
 from .utils import (
     CNOTGate,
     CodeLayout,
@@ -29,7 +31,9 @@ class VisitationResult:
 class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
-    def __init__(self, x_checks, z_checks) -> None:
+    def __init__(
+        self, x_checks, z_checks, symmetry_level: int = 0
+    ) -> None:
         """Store parity-check matrices without building the solver model."""
 
         self._x_checks = x_checks
@@ -39,6 +43,7 @@ class VisitationModel:
         self.model: cp_model.CpModel | None = None
         self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
+        self.symmetry_level = symmetry_level
 
     @cached_property
     def num_data_qubits(self) -> int:
@@ -105,7 +110,17 @@ class VisitationModel:
                     self.model.Add(orders[i][j] == -1)
 
     def _break_symmetry(self):
-        """Break symmetry sum checks."""
+        if self.symmetry_level == 0:
+            return
+
+        if self.symmetry_level == 1:
+            self._easy_symmetry_breaker()
+
+        else:
+            self._lex_order_breaker()
+
+    def _easy_symmetry_breaker(self):
+        """Break symmetry sum checks and pin value."""
         activates = []
         for x_ancilla, row in enumerate(self._x_checks):
             for data, val in enumerate(row):
@@ -133,6 +148,24 @@ class VisitationModel:
         self.model.AddMinEquality(
             0, [self._z_orders[idx][q] for q in qubits]
         )
+
+    def _lex_order_breaker(self):
+        activates = []
+        for x_ancilla, row in enumerate(self._x_checks):
+            for data, val in enumerate(row):
+                if val:
+                    activates.append(self._x_orders[x_ancilla][data])
+        for z_ancilla, row in enumerate(self._z_checks):
+            for data, val in enumerate(row):
+                if val:
+                    activates.append(self._z_orders[z_ancilla][data])
+
+        reverse = []
+        for a in activates:
+            rev = self.model.NewIntVar(0, self.depth_limit, "ref_{a}")
+            self.model.Add((rev + a) == self.depth_limit - 1)
+            reverse.append(rev)
+        add_lex_leq(activates, reverse)
 
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""

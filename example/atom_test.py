@@ -3,6 +3,7 @@
 from datetime import datetime
 
 from loguru import logger
+from numpy import count_nonzero
 from qldpc import codes
 from sympy import symbols
 
@@ -14,26 +15,29 @@ if __name__ == "__main__":
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="INFO")
 
-    # qecc = codes.SurfaceCode(3, 3)
-
     x, y = symbols("x y")
-    poly_a = x + 1 + y**2
-    poly_b = y + 1 + x**2
-    l, m = 3, 3
+    l, m = 6, 6
+    poly_a = x**3 + y + y**2
+    poly_b = y**3 + x + x**2
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
+
+    timeout = 600  # seconds
     m = AtomVisitationModel(
         qecc.matrix_x, qecc.matrix_z, Bounds(10, 10), NoStrictCrossing
     )
 
-    timeout = 300  # seconds
-
-    d_min = 6
-    d_max = 360
+    d_min = 1
+    d_max = (
+        count_nonzero(qecc.matrix_x)
+        + count_nonzero(qecc.matrix_z)
+        + 1
+    )
     while d_min < d_max:
         d_mid = (d_min + d_max) // 2
         res = m.solve(depth_limit=d_mid, max_seconds=timeout)
         if res is not None:
             logger.info(f"Found solution with depth {d_mid}")
+            logger.critical(f"Solution: {res}")
             print(res)
             d_max = d_mid
         else:
