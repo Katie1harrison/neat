@@ -11,13 +11,7 @@ from ortools.sat.python import cp_model
 
 from qec.sat import add_lex_leq
 
-from .utils import (
-    CNOTGate,
-    CodeLayout,
-    GateLayer,
-    Schedule,
-    ScheduleInfo,
-)
+from .utils import CodeLayout, ScheduleInfo, build_time_schedule
 
 
 @dataclass
@@ -328,31 +322,17 @@ def convert_smt_schedule(
     to ScheduleInfo for code layout
     """
 
-    def _build_time_schedule(
-        visit_orders, ancillas, reverse: bool = False
-    ) -> Schedule:
-        schedule = Schedule([GateLayer([]) for _ in range(t_max + 1)])
-        for ancilla, order in zip(ancillas, visit_orders):
-            for idx, tick in enumerate(order):
-                if tick == -1:
-                    continue
-                control, target = (
-                    (layout.data_qubits[idx], ancilla)
-                    if reverse
-                    else (ancilla, layout.data_qubits[idx])
-                )
-                schedule[tick].append(CNOTGate(control, target))
-        return schedule
-
-    max_time_x = max(max(row) for row in visit.x_check_orders)
-    max_time_z = max(max(row) for row in visit.z_check_orders)
-    t_max = max(max_time_x, max_time_z)
-
-    schedule_x = _build_time_schedule(
-        visit.x_check_orders, layout.x_ancillas
+    schedule_x = build_time_schedule(
+        visit.x_check_orders,
+        layout.x_ancillas,
+        layout.data_qubits,
+        reverse=False,
     )
-    schedule_z = _build_time_schedule(
-        visit.z_check_orders, layout.z_ancillas, reverse=True
+    schedule_z = build_time_schedule(
+        visit.z_check_orders,
+        layout.z_ancillas,
+        layout.data_qubits,
+        reverse=True,
     )
 
     schedule = schedule_x.combine(schedule_z)

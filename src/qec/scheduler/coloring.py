@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
 from typing import Dict, List
 
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 
-from .utils import CNOTGate, GateLayer, Qubit, Schedule
+from .utils import Qubit
 
 
 class ColoringModel:
@@ -18,12 +17,19 @@ class ColoringModel:
     def __init__(
         self,
         check_matrix: np.ndarray,
-        ancilla_qubits: List[Qubit],
-        data_qubits: List[Qubit],
     ) -> None:
-        self.check_matrix = check_matrix
-        self.ancilla_qubits = ancilla_qubits
-        self.data_qubits = data_qubits
+        self.check_matrix: np.array = check_matrix
+        self.num_ancilla, self.num_data_qubit = (
+            self.check_matrix.shape
+        )
+
+        self.ancillas = list(range(self.num_ancilla))
+        self.data_qubits = list(
+            range(
+                self.num_ancilla,
+                self.num_ancilla + self.num_data_qubit,
+            )
+        )
 
         self._graph: nx.Graph = self._build_graph()
         self._coloring: Dict[tuple[Qubit, Qubit], int] = (
@@ -32,16 +38,17 @@ class ColoringModel:
 
     def _build_graph(self) -> nx.Graph:
         graph: nx.Graph = nx.Graph()
-        m, n = self.check_matrix.shape
-        for anc in self.ancilla_qubits:
+
+        for anc in self.ancillas:
             graph.add_node(anc, bipartite=0)
         for data in self.data_qubits:
             graph.add_node(data, bipartite=1)
-        for i in range(m):
-            for j in range(n):
-                if self.check_matrix[i][j] == 1:
+
+        for a_idx in range(self.num_ancilla):
+            for q_idx in range(self.num_data_qubit):
+                if self.check_matrix[a_idx][q_idx] == 1:
                     graph.add_edge(
-                        self.ancilla_qubits[i], self.data_qubits[j]
+                        self.ancillas[a_idx], self.data_qubits[q_idx]
                     )
         return graph
 
@@ -85,23 +92,21 @@ class ColoringModel:
 
         return coloring
 
-    def schedule(self, stabilizer_type: str) -> Schedule:
-        """return schedule based on the coloring graph"""
-        if stabilizer_type not in ("X", "Z"):
-            raise ValueError(
-                f"Invalid stabilizer_type '{stabilizer_type}'."
-                "Supported types: 'Z', 'X'."
-            )
-        orient = {"Z": lambda e: e[::-1], "X": lambda e: e}[
-            stabilizer_type
+    def visitation_orders(self) -> List[List[int]]:
+        """Return visitation orders derived from the edge coloring."""
+
+        orders = [
+            [-1 for _ in range(self.num_data_qubit)]
+            for _ in range(self.num_ancilla)
         ]
-        edges_by_color: Dict[int, GateLayer] = defaultdict(GateLayer)
-        for edge, color in self._coloring.items():
-            ctrl, tgt = orient(edge)
-            edges_by_color[color].append(CNOTGate(ctrl, tgt))
-        return Schedule(
-            [gates for _, gates in sorted(edges_by_color.items())]
-        )
+        for ancilla_idx, ancilla in enumerate(self.ancillas):
+            for data_idx, data in enumerate(self.data_qubits):
+                if self.check_matrix[ancilla_idx][data_idx] == 0:
+                    continue
+                orders[ancilla_idx][data_idx] = self._coloring[
+                    (ancilla, data)
+                ]
+        return orders
 
     def visualize(self) -> None:
         """save biGraph with coloring and show"""

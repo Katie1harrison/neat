@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from functools import cached_property
-from itertools import chain
+from itertools import chain, zip_longest
 from typing import Iterable, Iterator, List, Optional, Tuple
 
 import numpy as np
@@ -243,7 +243,12 @@ class Schedule:
     def combine(self, other: "Schedule") -> "Schedule":
         """combine two layers followed same index rulers and return the new scheduler"""
         return Schedule(
-            [sx + sz for sx, sz in zip(self._layers, other.layers)]
+            [
+                (sx or GateLayer()) + (sz or GateLayer())
+                for sx, sz in zip_longest(
+                    self._layers, other.layers, fillvalue=GateLayer()
+                )
+            ]
         )
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
@@ -426,3 +431,28 @@ def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
     col_weights = np.sum(matrix, axis=0)
     max_col_weight = int(np.max(col_weights))
     return max_row_weight, max_col_weight
+
+
+def build_time_schedule(
+    visit_orders: List[List[int]],
+    ancillas: List[Qubit],
+    data_qubits: List[Qubit],
+    reverse: bool = False,
+) -> Schedule:
+    assert len(visit_orders) == len(ancillas)
+    assert len(visit_orders[0]) == len(data_qubits)
+
+    t_max = max(d for row in visit_orders for d in row) + 1
+    schedule = Schedule([GateLayer([]) for _ in range(t_max)])
+
+    for ancilla, order in zip(ancillas, visit_orders):
+        for idx, tick in enumerate(order):
+            if tick == -1:
+                continue
+            control, target = (
+                (data_qubits[idx], ancilla)
+                if reverse
+                else (ancilla, data_qubits[idx])
+            )
+            schedule[tick].append(CNOTGate(control, target))
+    return schedule

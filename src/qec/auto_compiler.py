@@ -26,6 +26,7 @@ from qec.scheduler import (
     Schedule,
     ScheduleInfo,
     VisitationModel,
+    build_time_schedule,
     convert_smt_schedule,
     max_row_column_weight,
     naive_schedule,
@@ -235,39 +236,43 @@ class AutoCompiler:
     # Scheduling strategies
     def compile_naive(self) -> ScheduleInfo:
         """Compile stabilizer circuits using the naive strategy."""
-        schedule_x, schedule_z = naive_schedule(
-            self.hx_matrix,
-            self.hz_matrix,
-            x_ancillas=self.x_ancillas,
-            z_ancillas=self.z_ancillas,
-            data_qubits=self.data_qubits,
+        x_orders = naive_schedule(self.hx_matrix)
+        x_schedule = build_time_schedule(
+            x_orders, self.x_ancillas, self.data_qubits, reverse=False
         )
-        schedule = schedule_x + schedule_z
+        z_orders = naive_schedule(self.hz_matrix)
+        z_schedule = build_time_schedule(
+            z_orders, self.z_ancillas, self.data_qubits, reverse=True
+        )
+
+        scheule = x_schedule + z_schedule
         return ScheduleInfo(
-            full_schedule=schedule,
-            x_schedule=schedule_x,
-            z_schedule=schedule_z,
+            full_schedule=scheule,
+            x_schedule=x_schedule,
+            z_schedule=z_schedule,
         )
 
     def compile_color(self) -> ScheduleInfo:
         """Compile circuits using a bipartite edge-coloring model."""
-        schedule_x = ColoringModel(
-            check_matrix=self.hx_matrix,
-            ancilla_qubits=self.x_ancillas,
-            data_qubits=self.data_qubits,
-        ).schedule(stabilizer_type="X")
+        x_orders = ColoringModel(
+            check_matrix=self.hx_matrix
+        ).visitation_orders()
+        x_schedule = build_time_schedule(
+            x_orders, self.x_ancillas, self.data_qubits, reverse=False
+        )
+        z_orders = ColoringModel(
+            check_matrix=self.hz_matrix
+        ).visitation_orders()
 
-        schedule_z = ColoringModel(
-            check_matrix=self.hz_matrix,
-            ancilla_qubits=self.z_ancillas,
-            data_qubits=self.data_qubits,
-        ).schedule(stabilizer_type="Z")
+        z_schedule = build_time_schedule(
+            z_orders, self.z_ancillas, self.data_qubits, reverse=True
+        )
 
-        schedule = schedule_x + schedule_z
+        scheule = x_schedule + z_schedule
         return ScheduleInfo(
-            full_schedule=schedule,
-            x_schedule=schedule_x,
-            z_schedule=schedule_z,
+            full_schedule=scheule,
+            x_schedule=x_schedule,
+            z_schedule=z_schedule,
         )
 
     @cached_property
