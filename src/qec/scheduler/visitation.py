@@ -165,7 +165,7 @@ class VisitationModel:
             rev = self.model.NewIntVar(0, self.depth_limit, "ref_{a}")
             self.model.Add((rev + a) == self.depth_limit - 1)
             reverse.append(rev)
-        add_lex_leq(activates, reverse)
+        add_lex_leq(self.model, activates, reverse)
 
     def _add_data_qubit_constraints(self):
         """Ensure checks on the same data qubit occur at distinct times."""
@@ -275,6 +275,7 @@ class VisitationModel:
         """Build and solve the model with ``depth_limit`` within ``max_seconds``."""
         logger.info(
             f"try solve the schedule within {max_seconds}s using T_max={depth_limit}"
+            f" for N={self.num_data_qubits}"
         )
 
         self._build_model(depth_limit)
