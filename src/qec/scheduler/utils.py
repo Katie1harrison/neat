@@ -433,16 +433,38 @@ def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
     return max_row_weight, max_col_weight
 
 
+@dataclass(frozen=True)
+class VisitOrder:
+    orders: List[List[int]]
+
+    def __post_init__(self) -> None:
+        assert all(
+            len(order) == self.num_data_qubit for order in self.orders
+        )
+
+    @cached_property
+    def num_ancilla(self) -> int:
+        return len(self.orders)
+
+    @cached_property
+    def num_data_qubit(self) -> int:
+        return len(self.orders[0]) if self.orders else 0
+
+    @cached_property
+    def length(self):
+        return max(d for row in self.orders for d in row) + 1
+
+
 def build_time_schedule(
-    visit_orders: List[List[int]],
+    visit_orders: VisitOrder,
     ancillas: List[Qubit],
     data_qubits: List[Qubit],
     reverse: bool = False,
 ) -> Schedule:
-    assert len(visit_orders) == len(ancillas)
-    assert len(visit_orders[0]) == len(data_qubits)
+    assert visit_orders.num_ancilla == len(ancillas)
+    assert visit_orders.num_data_qubit == len(data_qubits)
 
-    t_max = max(d for row in visit_orders for d in row) + 1
+    t_max = visit_orders.length
     schedule = Schedule([GateLayer([]) for _ in range(t_max)])
 
     for ancilla, order in zip(ancillas, visit_orders):

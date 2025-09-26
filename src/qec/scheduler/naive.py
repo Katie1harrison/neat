@@ -4,6 +4,8 @@ from typing import Dict, List, Set
 
 import numpy as np
 
+from .utils import VisitOrder
+
 # Naive scheduling helpers
 
 
@@ -19,7 +21,7 @@ def _collect_ops(
     return ops
 
 
-def _create_visit(ops: Dict[int, List[int]]) -> List[List[int]]:
+def _create_visit(ops: Dict[int, List[int]]) -> VisitOrder:
     remaining_ops = ops
 
     num_data = max(q for qubits in ops.values() for q in qubits) + 1
@@ -52,7 +54,7 @@ def _create_visit(ops: Dict[int, List[int]]) -> List[List[int]]:
     return visitation
 
 
-def naive_schedule(check_matrix: np.ndarray) -> List[List[int]]:
+def naive_schedule(check_matrix: np.ndarray) -> VisitOrder:
     """Naively schedule stabilizer measurements.
 
     The returned :class:`Visitation` encodes, for each non-zero

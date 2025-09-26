@@ -4,22 +4,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cached_property
-from typing import List, Optional
+from typing import Optional
 
 from loguru import logger
 from ortools.sat.python import cp_model
 
 from qec.sat import add_lex_leq
 
-from .utils import CodeLayout, ScheduleInfo, build_time_schedule
+from .utils import (
+    CodeLayout,
+    ScheduleInfo,
+    VisitOrder,
+    build_time_schedule,
+)
 
 
 @dataclass
 class VisitationResult:
     """Solution to visitation constraints for X and Z checks."""
 
-    x_check_orders: List[List[int]]
-    z_check_orders: List[List[int]]
+    x_check_orders: VisitOrder
+    z_check_orders: VisitOrder
 
 
 class VisitationModel:

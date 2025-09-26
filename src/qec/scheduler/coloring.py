@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Dict, List
+from typing import Dict
 
 import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 
-from .utils import Qubit
+from .utils import Qubit, VisitOrder
 
 
 class ColoringModel:
@@ -92,7 +92,7 @@ class ColoringModel:
 
         return coloring
 
-    def visitation_orders(self) -> List[List[int]]:
+    def visitation_orders(self) -> VisitOrder:
         """Return visitation orders derived from the edge coloring."""
 
         orders = [
