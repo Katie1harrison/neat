@@ -7,6 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import List, Optional, Tuple, Type
 
+from loguru import logger
 from ortools.sat.python import cp_model
 
 from qec.grid import (
@@ -17,7 +18,11 @@ from qec.grid import (
     apply_transform_matrix,
 )
 from qec.sat import add_lex_leq
-from qec.scheduler import VisitationModel, max_row_column_weight
+from qec.scheduler import (
+    VisitationModel,
+    VisitationResult,
+    max_row_column_weight,
+)
 
 
 @dataclass
@@ -78,14 +83,87 @@ class AtomVisitationModel(VisitationModel):
         ] = None
         self._lights: Optional[List[cp_model.BoolVarT]] = None
 
+        self._loc_hits: Optional[List[Tuple[int, int]]] = None
+
+    def set_location_hints(
+        self, loc_hits: map[int, Tuple[int, int]]
+    ) -> None:
+        """Set location hints for data qubits."""
+        res: List[Tuple[int, int]] = []
+        for q in range(self.num_data_qubits):
+            loc = loc_hits.get(q, None)
+            if loc is not None:
+                res.append(loc)
+            else:
+                res.append([])
+        logger.debug(f"Set location hints: {res}")
+        self._loc_hits = res
+
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
         self._create_loc_variables()
         self._lights_constraints()
-        self._break_grid_symmetry()
+
+        if self._loc_hits:
+            self._set_locs()
+        else:
+            self._break_grid_symmetry()
+
         self._link_location_constraints()
         self._add_locations_constraints()
         self._check_move()
+
+    def _set_locs(self) -> None:
+        """Make an initial guess for the qubit locations."""
+        assert self._qubit_locs is not None
+        assert self._loc_hits is not None
+        assert len(self._loc_hits) == self.num_data_qubits
+
+        for q, loc in enumerate(self._qubit_locs):
+            if self._loc_hits[q]:
+                hint = self._loc_hits[q]
+                logger.debug(f"qubit {q} on the {hint}")
+
+                self.model.Add(loc[0] == hint[0])
+                self.model.Add(loc[1] == hint[1])
+
+    def try_order_solve(
+        self, order_res: VisitationResult, max_seconds: int
+    ):
+        self.depth_limit = order_res.depth
+
+        self._build_model()
+        self._set_order()
+
+        solver = self._build_solver(max_seconds)
+        status = solver.Solve(self.model)
+
+        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            logger.info(
+                f"Perfect Solution for T_max = {self.depth_limit}:"
+            )
+            return self._build_solution(solver)
+
+        else:
+            return None
+
+    def _set_order(self, order_res: VisitationResult):
+
+        assert order_res.x_check_orders.num_ancilla == len(
+            self._x_checks
+        )
+        assert order_res.z_check_orders.num_ancilla == len(
+            self._z_checks
+        )
+        assert order_res.num_data_qubit == self.num_data_qubits
+
+        for x, x_order in enumerate(self._x_orders):
+            for q, tick in enumerate(x_order):
+                self.model.Add(tick == order_res.x_check_orders[x][q])
+
+        for z, z_order in enumerate(self._z_orders):
+            for q, tick in enumerate(z_order):
+                self.model.Add(tick == order_res.z_check_orders[z][q])
 
     def _create_loc_variables(self) -> None:
         """Create coordinate variables for data qubits and ancilla visits."""
