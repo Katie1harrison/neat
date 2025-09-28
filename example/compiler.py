@@ -39,7 +39,7 @@ if __name__ == "__main__":
 
     compiler = AutoAtomCompiler(qecc)
 
-    result = compiler.compile_all()
+    result = compiler.compile_all_schedule()
     Path("compiler_result.json").write_text(
         result.to_json(), encoding="utf8"
     )

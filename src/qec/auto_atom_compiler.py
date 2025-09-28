@@ -19,7 +19,7 @@ import numpy as np
 from qldpc.codes import CSSCode
 
 from qec.decoder import DecoderConfig, StimNoiseSimulator
-from qec.grid import Bounds
+from qec.grid import AtomVisitationModel, Bounds, NoStrictCrossing
 from qec.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -236,7 +236,7 @@ class AutoAtomCompiler:
 
     # ------------------------------------------------------------------
     # Scheduling strategies
-    def compile_naive(self) -> ScheduleInfo:
+    def compile_naive_schedule(self) -> ScheduleInfo:
         """Compile stabilizer circuits using the naive strategy."""
 
         x_orders = naive_schedule(self.hx_matrix)
@@ -250,7 +250,7 @@ class AutoAtomCompiler:
             layout=self.layout,
         )
 
-    def compile_color(self) -> ScheduleInfo:
+    def compile_color_schedule(self) -> ScheduleInfo:
         """Compile circuits using a bipartite edge-coloring model."""
         x_orders = ColoringModel(
             check_matrix=self.hx_matrix
@@ -275,7 +275,7 @@ class AutoAtomCompiler:
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)
 
-    def compile_smt(self, timeout: int) -> ScheduleInfo:
+    def compile_smt_schedule(self, timeout: int) -> ScheduleInfo:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
 
@@ -291,12 +291,32 @@ class AutoAtomCompiler:
 
         return convert_schedule(visit=smt_result, layout=self.layout)
 
-    def compile_all(self, cp_sat: bool = False) -> CompilationResult:
+    def compile_all_schedule(self, timeout: int) -> CompilationResult:
         """Run all scheduling strategies."""
         return CompilationResult(
-            naive=self.compile_naive(),
-            color=self.compile_color(),
-            smt=self.compile_smt(cp_sat),
+            naive=self.compile_naive_schedule(),
+            color=self.compile_color_schedule(),
+            smt=self.compile_smt_schedule(timeout),
+        )
+
+    def comille_seq(self, timeout: int):
+        model = AtomVisitationModel(
+            x_checks=self.hx_matrix,
+            z_checks=self.hz_matrix,
+            bound=self._bound,
+            predicate=NoStrictCrossing,
+        )
+
+        res_schedule = self.compile_all_schedule(timeout)
+
+        model.try_order_solve(
+            order_res=res_schedule.naive, max_seconds=timeout
+        )
+        model.try_order_solve(
+            order_res=res_schedule.color, max_seconds=timeout
+        )
+        model.try_order_solve(
+            order_res=res_schedule.smt, max_seconds=timeout
         )
 
     def decoder(

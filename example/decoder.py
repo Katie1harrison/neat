@@ -20,7 +20,7 @@ if __name__ == "__main__":
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
     compiler = AutoAtomCompiler(qecc)
-    res = compiler.compile_naive()
+    res = compiler.compile_naive_schedule()
 
     wer, ler = compiler.decoder(res)
     print("WER:", wer)
