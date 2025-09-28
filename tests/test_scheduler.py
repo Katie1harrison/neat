@@ -6,7 +6,7 @@ from qec.scheduler import (
     ScheduleInfo,
     VisitationResult,
     build_time_schedule,
-    convert_smt_schedule,
+    convert_schedule,
     max_row_column_weight,
     naive_schedule,
 )
@@ -111,14 +111,14 @@ def test_coloring_schedule_layers_and_orientation() -> None:
     assert z_all == {(2, 4), (3, 4)}
 
 
-def test_convert_smt_schedule_and_weights() -> None:
+def test_convert_schedule_and_weights() -> None:
     visit = VisitationResult(
         x_check_orders=[[0, 1]], z_check_orders=[[-1, -1]]
     )
     layout = CodeLayout(
         x_ancillas=[0], z_ancillas=[3], data_qubits=[1, 2]
     )
-    info = convert_smt_schedule(visit, layout)
+    info = convert_schedule(visit, layout)
 
     assert [
         {(g.control, g.target) for g in layer}

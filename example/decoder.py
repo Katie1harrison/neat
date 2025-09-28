@@ -6,7 +6,7 @@ from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
-from qec.auto_compiler import AutoCompiler
+from qec.auto_atom_compiler import AutoAtomCompiler
 
 if __name__ == "__main__":
     # qecc = hgp_code
@@ -19,7 +19,7 @@ if __name__ == "__main__":
     l, m = 3, 3
     qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
 
-    compiler = AutoCompiler(qecc)
+    compiler = AutoAtomCompiler(qecc)
     res = compiler.compile_naive()
 
     wer, ler = compiler.decoder(res)

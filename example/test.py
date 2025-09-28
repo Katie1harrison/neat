@@ -5,7 +5,7 @@ from datetime import datetime
 from loguru import logger
 from qldpc import codes
 
-from qec.auto_compiler import AutoCompiler
+from qec.auto_atom_compiler import AutoAtomCompiler
 from qec.grid import (
     Bounds,
     EdgeSet,
@@ -27,7 +27,7 @@ if __name__ == "__main__":
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
-    compiler = AutoCompiler(qecc)
+    compiler = AutoAtomCompiler(qecc)
     scheduleInfo = compiler.compile_naive()
     logger.info(f"schedule:\n{scheduleInfo}")
     schedule = [

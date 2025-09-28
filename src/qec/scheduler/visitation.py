@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import cached_property
 from typing import Optional
 
@@ -12,53 +11,9 @@ from ortools.sat.python import cp_model
 from qec.sat import add_lex_leq
 
 from .utils import (
-    CodeLayout,
-    ScheduleInfo,
+    VisitationResult,
     VisitOrder,
-    build_time_schedule,
 )
-
-
-@dataclass
-class VisitationResult:
-    """Solution to visitation constraints for X and Z checks."""
-
-    x_check_orders: VisitOrder
-    z_check_orders: VisitOrder
-
-    def __post_init__(self):
-        assert (
-            self.x_check_orders.num_data_qubit
-            == self.z_check_orders.num_data_qubit
-        )
-
-        # ensure no overleap on data qubit
-        for q in range(self.num_data_qubit):
-            related_ancilla = [
-                x
-                for x in range(self.x_check_orders.num_ancilla)
-                if self.x_check_orders[x][q] != -1
-            ] + [
-                z
-                for z in range(self.z_check_orders.num_ancilla)
-                if self.z_check_orders[z][q] != -1
-            ]
-            assert len(related_ancilla) == len(
-                set(related_ancilla)
-            ), (
-                f"data qubit {q} be visited by differet ancillas in same time"
-                f", ancillas = {related_ancilla}"
-            )
-
-    @property
-    def depth(self):
-        return max(
-            self.x_check_orders.depth, self.z_check_orders.depth
-        )
-
-    @property
-    def num_data_qubit(self):
-        return self.x_check_orders.num_data_qubit
 
 
 class VisitationModel:
@@ -355,32 +310,3 @@ class VisitationModel:
                 return result
 
         return None
-
-
-def convert_smt_schedule(
-    visit: VisitationResult, layout: CodeLayout
-) -> ScheduleInfo:
-    """
-    convert the smt model result VisitationResult
-    to ScheduleInfo for code layout
-    """
-
-    schedule_x = build_time_schedule(
-        visit.x_check_orders,
-        layout.x_ancillas,
-        layout.data_qubits,
-        reverse=False,
-    )
-    schedule_z = build_time_schedule(
-        visit.z_check_orders,
-        layout.z_ancillas,
-        layout.data_qubits,
-        reverse=True,
-    )
-
-    schedule = schedule_x.combine(schedule_z)
-    return ScheduleInfo(
-        full_schedule=schedule,
-        x_schedule=schedule_x,
-        z_schedule=schedule_z,
-    )

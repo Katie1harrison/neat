@@ -15,12 +15,12 @@ from .utils import (
     ScheduleInfo,
     VisitOrder,
     build_time_schedule,
+    convert_schedule,
     max_row_column_weight,
 )
 from .visitation import (
     VisitationModel,
     VisitationResult,
-    convert_smt_schedule,
 )
 
 __all__ = [
@@ -34,7 +34,7 @@ __all__ = [
     "ScheduleInfo",
     "VisitationModel",
     "VisitationResult",
-    "convert_smt_schedule",
+    "convert_schedule",
     "max_row_column_weight",
     "build_time_schedule",
     "VisitOrder",

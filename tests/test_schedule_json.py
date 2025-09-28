@@ -1,4 +1,4 @@
-from qec.auto_compiler import CompilationResult
+from qec.auto_atom_compiler import CompilationResult
 from qec.scheduler import CNOTGate, GateLayer, Schedule, ScheduleInfo
 
 

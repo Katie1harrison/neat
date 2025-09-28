@@ -2,7 +2,7 @@
 
 from qldpc import codes
 
-from qec.auto_compiler import AutoCompiler
+from qec.auto_atom_compiler import AutoAtomCompiler
 from qec.decoder import DecoderConfig, StimNoiseSimulator
 
 
@@ -10,7 +10,7 @@ def test_simulator_returns_error_rates() -> None:
     """StimNoiseSimulator should return finite error rates."""
 
     code = codes.SurfaceCode(3, 3)
-    compiler = AutoCompiler(code)
+    compiler = AutoAtomCompiler(code)
     schedule_info = compiler.compile_naive()
 
     simulator = StimNoiseSimulator(

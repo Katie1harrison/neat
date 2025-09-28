@@ -19,6 +19,7 @@ import numpy as np
 from qldpc.codes import CSSCode
 
 from qec.decoder import DecoderConfig, StimNoiseSimulator
+from qec.grid import Bounds
 from qec.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -26,8 +27,8 @@ from qec.scheduler import (
     Schedule,
     ScheduleInfo,
     VisitationModel,
-    build_time_schedule,
-    convert_smt_schedule,
+    VisitationResult,
+    convert_schedule,
     max_row_column_weight,
     naive_schedule,
 )
@@ -85,7 +86,7 @@ class CompilationResult:
         return cls.from_dict(json.loads(data))
 
 
-class AutoCompiler:
+class AutoAtomCompiler:
     """Utility to generate stabilizer measurement schedules.
 
     Parameters
@@ -98,11 +99,12 @@ class AutoCompiler:
         Whether to use the more thorough CP-SAT solver in SMT scheduling.
     """
 
-    def __init__(self, code: CSSCode) -> None:
+    def __init__(self, code: CSSCode, bound: Bounds) -> None:
         self._code = code
         self._simulator = StimNoiseSimulator(
             self.layout, self.code.get_logical_ops()
         )
+        self._bound = bound
 
     # -- Code property with invalidation -------------------------------------
     @property
@@ -236,20 +238,16 @@ class AutoCompiler:
     # Scheduling strategies
     def compile_naive(self) -> ScheduleInfo:
         """Compile stabilizer circuits using the naive strategy."""
-        x_orders = naive_schedule(self.hx_matrix)
-        x_schedule = build_time_schedule(
-            x_orders, self.x_ancillas, self.data_qubits, reverse=False
-        )
-        z_orders = naive_schedule(self.hz_matrix)
-        z_schedule = build_time_schedule(
-            z_orders, self.z_ancillas, self.data_qubits, reverse=True
-        )
 
-        scheule = x_schedule + z_schedule
-        return ScheduleInfo(
-            full_schedule=scheule,
-            x_schedule=x_schedule,
-            z_schedule=z_schedule,
+        x_orders = naive_schedule(self.hx_matrix)
+        z_orders = naive_schedule(self.hz_matrix)
+
+        return convert_schedule(
+            visit=VisitationResult(
+                x_check_orders=x_orders,
+                z_check_orders=z_orders.after(x_orders),
+            ),
+            layout=self.layout,
         )
 
     def compile_color(self) -> ScheduleInfo:
@@ -257,22 +255,16 @@ class AutoCompiler:
         x_orders = ColoringModel(
             check_matrix=self.hx_matrix
         ).visitation_orders()
-        x_schedule = build_time_schedule(
-            x_orders, self.x_ancillas, self.data_qubits, reverse=False
-        )
         z_orders = ColoringModel(
             check_matrix=self.hz_matrix
         ).visitation_orders()
 
-        z_schedule = build_time_schedule(
-            z_orders, self.z_ancillas, self.data_qubits, reverse=True
-        )
-
-        scheule = x_schedule + z_schedule
-        return ScheduleInfo(
-            full_schedule=scheule,
-            x_schedule=x_schedule,
-            z_schedule=z_schedule,
+        return convert_schedule(
+            visit=VisitationResult(
+                x_check_orders=x_orders,
+                z_check_orders=z_orders.after(x_orders),
+            ),
+            layout=self.layout,
         )
 
     @cached_property
@@ -283,24 +275,21 @@ class AutoCompiler:
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)
 
-    def compile_smt(self, cp_sat: bool = False) -> ScheduleInfo:
+    def compile_smt(self, timeout: int) -> ScheduleInfo:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
-        timeout = 2 * 3600 if cp_sat else 300
+
         model = VisitationModel(self.hx_matrix, self.hz_matrix)
         smt_result = model.find_min_depth(
             initial_depth=self.tanner_graph_degree,
             max_attempts=max_attempts,
             max_seconds=timeout,
         )
-        if not smt_result:
-            return ScheduleInfo(
-                full_schedule=[], x_schedule=[], z_schedule=[]
-            )
 
-        return convert_smt_schedule(
-            visit=smt_result, layout=self.layout
-        )
+        if not smt_result:
+            raise RuntimeError("un solve")
+
+        return convert_schedule(visit=smt_result, layout=self.layout)
 
     def compile_all(self, cp_sat: bool = False) -> CompilationResult:
         """Run all scheduling strategies."""
