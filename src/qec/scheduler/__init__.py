@@ -13,6 +13,7 @@ from .utils import (
     Qubit,
     Schedule,
     ScheduleInfo,
+    VisitOrder,
     build_time_schedule,
     max_row_column_weight,
 )
@@ -36,4 +37,5 @@ __all__ = [
     "convert_smt_schedule",
     "max_row_column_weight",
     "build_time_schedule",
+    "VisitOrder",
 ]

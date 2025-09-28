@@ -26,6 +26,40 @@ class VisitationResult:
     x_check_orders: VisitOrder
     z_check_orders: VisitOrder
 
+    def __post_init__(self):
+        assert (
+            self.x_check_orders.num_data_qubit
+            == self.z_check_orders.num_data_qubit
+        )
+
+        # ensure no overleap on data qubit
+        for q in range(self.num_data_qubit):
+            related_ancilla = [
+                x
+                for x in range(self.x_check_orders.num_ancilla)
+                if self.x_check_orders[x][q] != -1
+            ] + [
+                z
+                for z in range(self.z_check_orders.num_ancilla)
+                if self.z_check_orders[z][q] != -1
+            ]
+            assert len(related_ancilla) == len(
+                set(related_ancilla)
+            ), (
+                f"data qubit {q} be visited by differet ancillas in same time"
+                f", ancillas = {related_ancilla}"
+            )
+
+    @property
+    def depth(self):
+        return max(
+            self.x_check_orders.depth, self.z_check_orders.depth
+        )
+
+    @property
+    def num_data_qubit(self):
+        return self.x_check_orders.num_data_qubit
+
 
 class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
@@ -248,14 +282,18 @@ class VisitationModel:
         assert self._x_orders is not None
         assert self._z_orders is not None
 
-        x_orders = [
-            [solver.Value(var) for var in row]
-            for row in self._x_orders
-        ]
-        z_orders = [
-            [solver.Value(var) for var in row]
-            for row in self._z_orders
-        ]
+        x_orders = VisitOrder(
+            [
+                [solver.Value(var) for var in row]
+                for row in self._x_orders
+            ]
+        )
+        z_orders = VisitOrder(
+            [
+                [solver.Value(var) for var in row]
+                for row in self._z_orders
+            ]
+        )
         return VisitationResult(
             x_check_orders=x_orders, z_check_orders=z_orders
         )

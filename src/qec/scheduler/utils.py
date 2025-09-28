@@ -442,6 +442,22 @@ class VisitOrder:
             len(order) == self.num_data_qubit for order in self.orders
         )
 
+        # ensure each ancilla qubit will not visit multi data qubit in same time
+        for a, order in enumerate(self.orders):
+            ticks = [t for t in order if t != -1]
+            assert len(ticks) == len(set(ticks)), (
+                f"ancilla {a} visit more than one data qubit in same tick,"
+                f" order = {order}"
+            )
+
+    def __getitem__(self, index: int) -> List[int]:
+        """Allow indexing into VisitOrder to get a specific order list."""
+        return self.orders[index]
+
+    def __len__(self) -> int:
+        """Return the number of orders."""
+        return len(self.orders)
+
     @cached_property
     def num_ancilla(self) -> int:
         return len(self.orders)
@@ -451,8 +467,29 @@ class VisitOrder:
         return len(self.orders[0]) if self.orders else 0
 
     @cached_property
-    def length(self):
-        return max(d for row in self.orders for d in row) + 1
+    def depth(self):
+        return max(t for order in self.orders for t in order) + 1
+
+    def __add__(self, other: "VisitOrder") -> VisitOrder:
+        if not isinstance(other, VisitOrder):
+            return NotImplemented
+        return VisitOrder(self.orders + other.orders)
+
+    def after(self, other: "VisitOrder") -> VisitOrder:
+        if not isinstance(other, VisitOrder):
+            return NotImplemented
+
+        shift = other.depth
+        new_orders = []
+        for order in self.orders:
+            new_orders.append(
+                [t + shift if t >= 0 else -1 for t in order]
+            )
+        return VisitOrder(new_orders)
+
+    @cached_property
+    def data_qubit_indexs(self) -> List[int]:
+        return list(range(self.num_data_qubit))
 
 
 def build_time_schedule(
@@ -464,7 +501,7 @@ def build_time_schedule(
     assert visit_orders.num_ancilla == len(ancillas)
     assert visit_orders.num_data_qubit == len(data_qubits)
 
-    t_max = visit_orders.length
+    t_max = visit_orders.depth
     schedule = Schedule([GateLayer([]) for _ in range(t_max)])
 
     for ancilla, order in zip(ancillas, visit_orders):
