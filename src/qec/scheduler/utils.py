@@ -533,13 +533,13 @@ class VisitationResult:
         # ensure no overleap on data qubit
         for q in range(self.num_data_qubit):
             related_ancilla = [
-                x
-                for x in range(self.x_check_orders.num_ancilla)
-                if self.x_check_orders[x][q] != -1
+                order[q]
+                for order in self.x_check_orders
+                if order[q] != -1
             ] + [
-                z
-                for z in range(self.z_check_orders.num_ancilla)
-                if self.z_check_orders[z][q] != -1
+                order[q]
+                for order in self.z_check_orders
+                if order[q] != -1
             ]
             assert len(related_ancilla) == len(
                 set(related_ancilla)

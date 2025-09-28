@@ -28,7 +28,7 @@ if __name__ == "__main__":
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
     compiler = AutoAtomCompiler(qecc)
-    scheduleInfo = compiler.compile_naive_schedule()
+    scheduleInfo = compiler.compile_naive_visit()
     logger.info(f"schedule:\n{scheduleInfo}")
     schedule = [
         [(gate.control, gate.target) for gate in layer]

@@ -10,19 +10,19 @@ from typing import List, Optional, Tuple, Type
 from loguru import logger
 from ortools.sat.python import cp_model
 
-from qec.grid import (
-    MATS,
-    Bounds,
-    DirectedLine,
-    EdgePairPredicate,
-    apply_transform_matrix,
-)
 from qec.sat import add_lex_leq
 from qec.scheduler import (
     VisitationModel,
     VisitationResult,
     max_row_column_weight,
 )
+
+from .geometry import (
+    Bounds,
+    DirectedLine,
+)
+from .predicates import EdgePairPredicate
+from .symmetry import MATS, apply_transform_matrix
 
 
 @dataclass
@@ -64,7 +64,7 @@ class AtomVisitationModel(VisitationModel):
         z_checks,
         bound: Bounds,
         predicate: Type[EdgePairPredicate],
-        symmetry_level: int = 0,
+        symmetry_level: int = 1,
     ) -> None:
         super().__init__(
             x_checks, z_checks, symmetry_level=symmetry_level
@@ -84,6 +84,7 @@ class AtomVisitationModel(VisitationModel):
         self._lights: Optional[List[cp_model.BoolVarT]] = None
 
         self._loc_hits: Optional[List[Tuple[int, int]]] = None
+        self._grid_symmerty_level = symmetry_level
 
     def set_location_hints(
         self, loc_hits: map[int, Tuple[int, int]]
@@ -128,27 +129,36 @@ class AtomVisitationModel(VisitationModel):
                 self.model.Add(loc[1] == hint[1])
 
     def try_order_solve(
-        self, order_res: VisitationResult, max_seconds: int
+        self,
+        order_res: VisitationResult,
+        max_seconds: int,
+        window: int = -1,
+        max_attempt: int = 0,
     ):
-        self.depth_limit = order_res.depth
+        if window < 0:
+            window = order_res.depth
 
-        self._build_model()
-        self._set_order()
-
-        solver = self._build_solver(max_seconds)
-        status = solver.Solve(self.model)
-
-        if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        for add_depth in range(max_attempt):
             logger.info(
-                f"Perfect Solution for T_max = {self.depth_limit}:"
+                f"try only look {window} depth, and max depth= {window + add_depth}"
             )
-            return self._build_solution(solver)
+            self._build_model(window + add_depth)
+            self._set_order(order_res=order_res, window=window)
 
-        else:
-            return None
+            solver = self._build_solver(max_seconds)
+            status = solver.Solve(self.model)
 
-    def _set_order(self, order_res: VisitationResult):
+            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                logger.info(
+                    f"Perfect Solution for T_max = {self.depth_limit}:"
+                )
+                return self._build_solution(solver)
 
+        return None
+
+    def _set_order(self, order_res: VisitationResult, window: int):
+
+        assert window <= self.depth_limit
         assert order_res.x_check_orders.num_ancilla == len(
             self._x_checks
         )
@@ -159,11 +169,27 @@ class AtomVisitationModel(VisitationModel):
 
         for x, x_order in enumerate(self._x_orders):
             for q, tick in enumerate(x_order):
-                self.model.Add(tick == order_res.x_check_orders[x][q])
+                if order_res.x_check_orders[x][q] >= window:
+                    self.model.add(tick >= window)
+                else:
+                    logger.debug(
+                        f"{order_res.x_check_orders[x][q]} < {window}"
+                    )
+                    self.model.Add(
+                        tick == order_res.x_check_orders[x][q]
+                    )
 
         for z, z_order in enumerate(self._z_orders):
             for q, tick in enumerate(z_order):
-                self.model.Add(tick == order_res.z_check_orders[z][q])
+                if order_res.z_check_orders[z][q] >= window:
+                    self.model.add(tick >= window)
+                else:
+                    logger.debug(
+                        f"{order_res.z_check_orders[z][q]} < {window}"
+                    )
+                    self.model.Add(
+                        tick == order_res.z_check_orders[z][q]
+                    )
 
     def _create_loc_variables(self) -> None:
         """Create coordinate variables for data qubits and ancilla visits."""
@@ -213,8 +239,9 @@ class AtomVisitationModel(VisitationModel):
         ]
 
     def _lights_constraints(self):
-        self.model.Add(self._lights[0] == 1)
-        self.model.Add(self._lights[-1] == 1)
+        if self.depth_limit >= 1:
+            self.model.Add(self._lights[0] == 1)
+            self.model.Add(self._lights[-1] == 1)
 
         row_x, col_x = max_row_column_weight(self._x_checks)
         row_z, col_z = max_row_column_weight(self._z_checks)
@@ -222,9 +249,9 @@ class AtomVisitationModel(VisitationModel):
         self.model.Add(sum(self._lights) >= min_depth)
 
     def _break_grid_symmetry(self):
-        if self.symmetry_level == 0:
+        if self._grid_symmerty_level == 0:
             return
-        if self.symmetry_level == 1:
+        if self._grid_symmerty_level == 1:
             self._easy_grid_breaker()
         else:
             self._lex_grid_breaker()

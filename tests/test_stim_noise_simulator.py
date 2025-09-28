@@ -11,7 +11,7 @@ def test_simulator_returns_error_rates() -> None:
 
     code = codes.SurfaceCode(3, 3)
     compiler = AutoAtomCompiler(code)
-    schedule_info = compiler.compile_naive_schedule()
+    schedule_info = compiler.compile_naive_visit()
 
     simulator = StimNoiseSimulator(
         compiler.layout,

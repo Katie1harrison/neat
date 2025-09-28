@@ -236,21 +236,18 @@ class AutoAtomCompiler:
 
     # ------------------------------------------------------------------
     # Scheduling strategies
-    def compile_naive_schedule(self) -> ScheduleInfo:
+    def compile_naive_visit(self) -> VisitationResult:
         """Compile stabilizer circuits using the naive strategy."""
 
         x_orders = naive_schedule(self.hx_matrix)
         z_orders = naive_schedule(self.hz_matrix)
 
-        return convert_schedule(
-            visit=VisitationResult(
-                x_check_orders=x_orders,
-                z_check_orders=z_orders.after(x_orders),
-            ),
-            layout=self.layout,
+        return VisitationResult(
+            x_check_orders=x_orders,
+            z_check_orders=z_orders.after(x_orders),
         )
 
-    def compile_color_schedule(self) -> ScheduleInfo:
+    def compile_color_visit(self) -> VisitationResult:
         """Compile circuits using a bipartite edge-coloring model."""
         x_orders = ColoringModel(
             check_matrix=self.hx_matrix
@@ -259,12 +256,9 @@ class AutoAtomCompiler:
             check_matrix=self.hz_matrix
         ).visitation_orders()
 
-        return convert_schedule(
-            visit=VisitationResult(
-                x_check_orders=x_orders,
-                z_check_orders=z_orders.after(x_orders),
-            ),
-            layout=self.layout,
+        return VisitationResult(
+            x_check_orders=x_orders,
+            z_check_orders=z_orders.after(x_orders),
         )
 
     @cached_property
@@ -275,7 +269,7 @@ class AutoAtomCompiler:
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)
 
-    def compile_smt_schedule(self, timeout: int) -> ScheduleInfo:
+    def compile_smt_schedule(self, timeout: int) -> VisitationResult:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
 
@@ -289,14 +283,19 @@ class AutoAtomCompiler:
         if not smt_result:
             raise RuntimeError("un solve")
 
-        return convert_schedule(visit=smt_result, layout=self.layout)
+        return smt_result
+
+    def visit_to_schedule(self, visit: VisitationResult):
+        return convert_schedule(visit=visit, layout=self.layout)
 
     def compile_all_schedule(self, timeout: int) -> CompilationResult:
         """Run all scheduling strategies."""
         return CompilationResult(
-            naive=self.compile_naive_schedule(),
-            color=self.compile_color_schedule(),
-            smt=self.compile_smt_schedule(timeout),
+            naive=self.visit_to_schedule(self.compile_naive_visit()),
+            color=self.visit_to_schedule(self.compile_color_visit()),
+            smt=self.visit_to_schedule(
+                self.compile_smt_schedule(timeout)
+            ),
         )
 
     def comille_seq(self, timeout: int):
@@ -307,16 +306,14 @@ class AutoAtomCompiler:
             predicate=NoStrictCrossing,
         )
 
-        res_schedule = self.compile_all_schedule(timeout)
-
         model.try_order_solve(
-            order_res=res_schedule.naive, max_seconds=timeout
+            order_res=self.compile_naive_visit(), max_seconds=timeout
         )
         model.try_order_solve(
-            order_res=res_schedule.color, max_seconds=timeout
+            order_res=self.compile_color_visit(), max_seconds=timeout
         )
         model.try_order_solve(
-            order_res=res_schedule.smt, max_seconds=timeout
+            order_res=self.compile_smt_visit(), max_seconds=timeout
         )
 
     def decoder(

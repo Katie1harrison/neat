@@ -51,7 +51,7 @@ def _create_visit(ops: Dict[int, List[int]]) -> VisitOrder:
                 del remaining_ops[ancilla]
         layer_idx += 1
 
-    return visitation
+    return VisitOrder(visitation)
 
 
 def naive_schedule(check_matrix: np.ndarray) -> VisitOrder:

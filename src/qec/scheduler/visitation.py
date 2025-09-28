@@ -20,7 +20,7 @@ class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
     def __init__(
-        self, x_checks, z_checks, symmetry_level: int = 0
+        self, x_checks, z_checks, symmetry_level: int = 1
     ) -> None:
         """Store parity-check matrices without building the solver model."""
 
@@ -67,7 +67,7 @@ class VisitationModel:
 
         self._apply_check_matrix(self._x_checks, self._x_orders)
         self._apply_check_matrix(self._z_checks, self._z_orders)
-        self._break_symmetry()
+        # self._break_symmetry()
 
         self._add_data_qubit_constraints()
         self._add_ancilla_constraints(self._x_checks, self._x_orders)
@@ -258,7 +258,7 @@ class VisitationModel:
         solver.parameters.max_time_in_seconds = max_seconds
         solver.parameters.cp_model_presolve = True
         solver.parameters.enumerate_all_solutions = False
-        solver.parameters.symmetry_level = 2
+        solver.parameters.symmetry_level = 0
         return solver
 
     def solve(
