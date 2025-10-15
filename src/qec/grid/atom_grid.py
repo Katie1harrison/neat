@@ -83,31 +83,32 @@ class AtomVisitationModel(VisitationModel):
         ] = None
         self._lights: Optional[List[cp_model.BoolVarT]] = None
 
-        self._loc_hits: Optional[List[Tuple[int, int]]] = None
+        self._data_loc_hits: Optional[List[Tuple[int, int]]] = None
+        self._ancilla_loc_hits: Optional[List[Tuple[int, int]]] = None
         self._grid_symmerty_level = symmetry_level
 
     def set_location_hints(
-        self, loc_hits: map[int, Tuple[int, int]]
+        self, loc_hits: map[str, List[Tuple[int, int]]]
     ) -> None:
-        """Set location hints for data qubits."""
-        res: List[Tuple[int, int]] = []
-        for q in range(self.num_data_qubits):
-            loc = loc_hits.get(q, None)
-            if loc is not None:
-                res.append(loc)
-            else:
-                res.append([])
-        logger.debug(f"Set location hints: {res}")
-        self._loc_hits = res
+        """Set location hints for data qubits and ancilla qubits."""
+        self._data_loc_hits = loc_hits["Data"]
+        self._ancilla_loc_hits = (
+            loc_hits["X Check"],
+            loc_hits["Z Check"],
+        )
+
+        assert len(self._data_loc_hits) == self.num_data_qubits
+        assert len(self._ancilla_loc_hits[0]) == len(self._x_checks)
+        assert len(self._ancilla_loc_hits[1]) == len(self._z_checks)
 
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
         self._create_loc_variables()
-        self._lights_constraints()
 
-        if self._loc_hits:
+        if self._data_loc_hits:
             self._set_locs()
         else:
+            self._lights_constraints()
             self._break_grid_symmetry()
 
         self._link_location_constraints()
@@ -117,16 +118,32 @@ class AtomVisitationModel(VisitationModel):
     def _set_locs(self) -> None:
         """Make an initial guess for the qubit locations."""
         assert self._qubit_locs is not None
-        assert self._loc_hits is not None
-        assert len(self._loc_hits) == self.num_data_qubits
+        assert self._x_visit_locs is not None
+        assert self._z_visit_locs is not None
 
         for q, loc in enumerate(self._qubit_locs):
-            if self._loc_hits[q]:
-                hint = self._loc_hits[q]
+            if self._data_loc_hits[q]:
+                hint = self._data_loc_hits[q]
                 logger.debug(f"qubit {q} on the {hint}")
 
                 self.model.Add(loc[0] == hint[0])
                 self.model.Add(loc[1] == hint[1])
+
+        for q, locs in enumerate(self._x_visit_locs):
+            if self._ancilla_loc_hits[0][q]:
+                hint = self._ancilla_loc_hits[0][q]
+                logger.debug(f"ancilla x {q} on the {hint}")
+
+                self.model.Add(locs[0][0] == hint[0])
+                self.model.Add(locs[0][1] == hint[1])
+
+        for q, locs in enumerate(self._z_visit_locs):
+            if self._ancilla_loc_hits[1]:
+                hint = self._ancilla_loc_hits[1][q]
+                logger.debug(f"ancilla z {q} on the {hint}")
+
+                self.model.Add(locs[0][0] == hint[0])
+                self.model.Add(locs[0][1] == hint[1])
 
     def try_order_solve(
         self,

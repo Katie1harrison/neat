@@ -150,6 +150,12 @@ class Bounds:
 
         return idx
 
+    def if_bound(self, x: int, y: int) -> bool:
+
+        return (x >= self.xmin and x <= self.xmax) and (
+            y >= self.ymin and y <= self.ymax
+        )
+
 
 @dataclass()
 class EdgeSet:

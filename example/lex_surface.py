@@ -8,8 +8,8 @@ from pathlib import Path
 from loguru import logger
 from qldpc import codes
 
-from qec.atom_compiler import AtomVisitationModel
 from qec.grid import Bounds, NoStrictCrossing
+from qec.grid.atom_grid import AtomVisitationModel
 
 
 def run_one(
@@ -34,7 +34,7 @@ if __name__ == "__main__":
     # --- config ---
     DS = [3, 5, 7, 9, 11, 13, 15, 17, 21]
     LEVELS = [0, 1, 2]
-    TIMEOUT = 3600 * 6  # seconds
+    TIMEOUT = 3600 * 12  # seconds
     RESULT_FILE = Path("results.csv")
     LOG_DIR = Path("logs")
     LOG_DIR.mkdir(parents=True, exist_ok=True)

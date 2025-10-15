@@ -28,7 +28,7 @@ if __name__ == "__main__":
         qecc.matrix_z,
         Bounds(7, 7),
         NoStrictCrossing,
-        symmetry_level=0,
+        symmetry_level=1,
     )
 
     x_orders = naive_schedule(qecc.matrix_x)
@@ -44,13 +44,14 @@ if __name__ == "__main__":
     for window in range(visit.depth):
         res = model.try_order_solve(
             order_res=visit,
-            max_seconds=1200,
-            window=1,
-            max_attempt=40,
+            max_seconds=60,
+            window=window,
+            max_attempt=50,
         )
-        d = len(res[1].light)
-        logger.info(f"res: {res}, depth: {d}")
-        if optimial_depth > d:
-            optimial_depth = d
+        if res:
+            d = len(res[1].light)
+            logger.info(f"res: {res}, depth: {d}")
+            if optimial_depth > d:
+                optimial_depth = d
 
     logger.info(f"optimial depth: {d} ")

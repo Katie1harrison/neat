@@ -258,7 +258,6 @@ class VisitationModel:
         solver.parameters.max_time_in_seconds = max_seconds
         solver.parameters.cp_model_presolve = True
         solver.parameters.enumerate_all_solutions = False
-        solver.parameters.symmetry_level = 0
         return solver
 
     def solve(
