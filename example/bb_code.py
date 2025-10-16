@@ -40,18 +40,12 @@ if __name__ == "__main__":
     )
     print(visit)
 
-    optimial_depth = 100
-    for window in range(visit.depth):
-        res = model.try_order_solve(
-            order_res=visit,
-            max_seconds=60,
-            window=window,
-            max_attempt=50,
-        )
-        if res:
-            d = len(res[1].light)
-            logger.info(f"res: {res}, depth: {d}")
-            if optimial_depth > d:
-                optimial_depth = d
-
-    logger.info(f"optimial depth: {d} ")
+    res = model.try_order_solve(
+        order_res=visit,
+        max_seconds=600,
+        max_attempt=200,
+        min_attempt=50,
+    )
+    if res:
+        d = len(res[1].light)
+        logger.info(f"res: {res}, depth: {d}")

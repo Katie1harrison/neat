@@ -5,6 +5,7 @@ add location variables and constraints to visitation model
 from __future__ import annotations
 
 from dataclasses import dataclass
+from itertools import combinations, product
 from typing import List, Optional, Tuple, Type
 
 from loguru import logger
@@ -56,7 +57,7 @@ class AtomLocations:
 
 
 class AtomVisitationModel(VisitationModel):
-    """Visitation model extended with spatial coordinates for qubits/ancillae."""
+    """Visitation model extended with spatial coordinates for qubits/ancilla."""
 
     def __init__(
         self,
@@ -67,7 +68,7 @@ class AtomVisitationModel(VisitationModel):
         symmetry_level: int = 1,
     ) -> None:
         super().__init__(
-            x_checks, z_checks, symmetry_level=symmetry_level
+            x_checks, z_checks, visit_symmetry_level=symmetry_level
         )
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate
@@ -85,7 +86,7 @@ class AtomVisitationModel(VisitationModel):
 
         self._data_loc_hits: Optional[List[Tuple[int, int]]] = None
         self._ancilla_loc_hits: Optional[List[Tuple[int, int]]] = None
-        self._grid_symmerty_level = symmetry_level
+        self._grid_symmetry_level: int = symmetry_level
 
     def set_location_hints(
         self, loc_hits: map[str, List[Tuple[int, int]]]
@@ -149,18 +150,17 @@ class AtomVisitationModel(VisitationModel):
         self,
         order_res: VisitationResult,
         max_seconds: int,
-        window: int = -1,
         max_attempt: int = 0,
+        min_attempt: int = 0,
     ):
-        if window < 0:
-            window = order_res.depth
-
-        for add_depth in range(max_attempt):
-            logger.info(
-                f"try only look {window} depth, and max depth= {window + add_depth}"
-            )
-            self._build_model(window + add_depth)
-            self._set_order(order_res=order_res, window=window)
+        self.visit_symmetry_level = (
+            0  # given the visit order, the symmetry is be break
+        )
+        min_attempt = max(min_attempt, order_res.depth)
+        for depth in range(min_attempt, max_attempt):
+            logger.info(f"try depth= {depth}")
+            self._build_model(depth)
+            self._set_order(order_res=order_res)
 
             solver = self._build_solver(max_seconds)
             status = solver.Solve(self.model)
@@ -170,42 +170,63 @@ class AtomVisitationModel(VisitationModel):
                     f"Perfect Solution for T_max = {self.depth_limit}:"
                 )
                 return self._build_solution(solver)
+            if status == cp_model.INFEASIBLE:
+                logger.critical(
+                    "No solution exists! (no timeout problem)"
+                )
+            elif status == cp_model.UNKNOWN:
+                logger.critical(
+                    "No solution found within time limit (timeout)."
+                )
+            elif status == cp_model.MODEL_INVALID:
+                logger.critical(
+                    "The model is invalid — check constraints/variables."
+                )
+            else:
+                logger.error("Error: Unexpected solver status!")
 
         return None
 
-    def _set_order(self, order_res: VisitationResult, window: int):
+    def _set_order(self, order_res: VisitationResult):
 
-        assert window <= self.depth_limit
-        assert order_res.x_check_orders.num_ancilla == len(
-            self._x_checks
-        )
-        assert order_res.z_check_orders.num_ancilla == len(
-            self._z_checks
-        )
-        assert order_res.num_data_qubit == self.num_data_qubits
+        # Add constraints for visit orders
+        for orders, visit_orders in [
+            (self._x_orders, order_res.x_check_orders),
+            (self._z_orders, order_res.z_check_orders),
+        ]:
+            for ancilla_idx, order in enumerate(orders):
+                for qubit_idx, tick in enumerate(order):
+                    visit_value = visit_orders[ancilla_idx][qubit_idx]
+                    if visit_value != -1:
+                        self.model.Add(tick >= visit_value)
 
-        for x, x_order in enumerate(self._x_orders):
-            for q, tick in enumerate(x_order):
-                if order_res.x_check_orders[x][q] >= window:
-                    self.model.add(tick >= window)
-                else:
-                    logger.debug(
-                        f"{order_res.x_check_orders[x][q]} < {window}"
-                    )
+        # Add ordering constraints between checks
+        for qubit_idx in range(order_res.num_data_qubit):
+            # Compare all pairs within same type
+            for orders, check_orders in [
+                (self._x_orders, order_res.x_check_orders),
+                (self._z_orders, order_res.z_check_orders),
+            ]:
+                for idx, idx_j in combinations(range(len(orders)), 2):
+                    if (
+                        check_orders[idx_j][qubit_idx]
+                        > check_orders[idx][qubit_idx]
+                    ):
+                        self.model.Add(
+                            orders[idx_j][qubit_idx]
+                            > orders[idx][qubit_idx]
+                        )
+            # Compare X checks with Z checks
+            for x_idx, z_idx in product(
+                range(len(self._x_orders)), range(len(self._z_orders))
+            ):
+                if (
+                    order_res.z_check_orders[z_idx][qubit_idx]
+                    > order_res.x_check_orders[x_idx][qubit_idx]
+                ):
                     self.model.Add(
-                        tick == order_res.x_check_orders[x][q]
-                    )
-
-        for z, z_order in enumerate(self._z_orders):
-            for q, tick in enumerate(z_order):
-                if order_res.z_check_orders[z][q] >= window:
-                    self.model.add(tick >= window)
-                else:
-                    logger.debug(
-                        f"{order_res.z_check_orders[z][q]} < {window}"
-                    )
-                    self.model.Add(
-                        tick == order_res.z_check_orders[z][q]
+                        self._z_orders[z_idx][qubit_idx]
+                        > self._x_orders[x_idx][qubit_idx]
                     )
 
     def _create_loc_variables(self) -> None:
@@ -266,9 +287,9 @@ class AtomVisitationModel(VisitationModel):
         self.model.Add(sum(self._lights) >= min_depth)
 
     def _break_grid_symmetry(self):
-        if self._grid_symmerty_level == 0:
+        if self._grid_symmetry_level == 0:
             return
-        if self._grid_symmerty_level == 1:
+        if self._grid_symmetry_level == 1:
             self._easy_grid_breaker()
         else:
             self._lex_grid_breaker()

@@ -20,7 +20,7 @@ class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
     def __init__(
-        self, x_checks, z_checks, symmetry_level: int = 1
+        self, x_checks, z_checks, visit_symmetry_level: int = 1
     ) -> None:
         """Store parity-check matrices without building the solver model."""
 
@@ -31,7 +31,7 @@ class VisitationModel:
         self.model: cp_model.CpModel | None = None
         self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
-        self.symmetry_level = symmetry_level
+        self.visit_symmetry_level = visit_symmetry_level
 
     @cached_property
     def num_data_qubits(self) -> int:
@@ -98,10 +98,10 @@ class VisitationModel:
                     self.model.Add(orders[i][j] == -1)
 
     def _break_symmetry(self):
-        if self.symmetry_level == 0:
+        if self.visit_symmetry_level == 0:
             return
 
-        if self.symmetry_level == 1:
+        if self.visit_symmetry_level == 1:
             self._easy_symmetry_breaker()
 
         else:
