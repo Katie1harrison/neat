@@ -9,9 +9,10 @@ dependencies = [
     "loguru>=0.7.3",
     "networkx>=3.4.2",
     "numpy>=2.2.6",
-    "ortools>=9.14.6206",
+    "ortools>=9.10, <9.11",
     "qiskit>=2.1.2",
-    "qldpc>=0.2.0",
+    "qldpc>=0.2.0, <0.2.1",
+    "ldpc>=2.2, <2.3",
     "stim>=1.15.0",
     "sympy>=1.14.0",
 ]
