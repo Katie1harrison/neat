@@ -13,7 +13,6 @@ from .model import GridEdgeSMT, GridSolution, ModelConfig
 from .predicates import (
     EdgePairPredicate,
     NoStrictCrossing,
-    ParallelAnyDir,
     ParallelSameDir,
 )
 
@@ -24,7 +23,6 @@ __all__ = [
     "Num",
     "EdgePairPredicate",
     "NoStrictCrossing",
-    "ParallelAnyDir",
     "ParallelSameDir",
     "Bounds",
     "EdgeSet",

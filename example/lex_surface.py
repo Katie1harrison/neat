@@ -8,7 +8,7 @@ from pathlib import Path
 from loguru import logger
 from qldpc import codes
 
-from qec.grid import Bounds, NoStrictCrossing
+from qec.grid import Bounds, NoStrictCrossing, ParallelSameDir
 from qec.grid.atom_grid import AtomVisitationModel
 
 
@@ -21,7 +21,7 @@ def run_one(
         qecc.matrix_x,
         qecc.matrix_z,
         Bounds(d + 2, d + 2),
-        NoStrictCrossing,
+        ParallelSameDir,
         symmetry_level=level,
     )
     t0 = time.time()
@@ -48,9 +48,9 @@ if __name__ == "__main__":
     logger.add(log_path.as_posix(), level="INFO")
 
     argu_list = {
-        0: [7, 9, 11, 13, 15, 17, 21],
-        1: [13, 15, 17, 21],
-        2: [7, 9, 11, 13, 15, 17, 21],
+        # 0: [7, 9, 11, 13, 15, 17, 21],
+        1: [7],
+        # 2: [7, 9, 11, 13, 15, 17, 21],
     }
     # prepare CSV (write header if new)
     need_header = not RESULT_FILE.exists()

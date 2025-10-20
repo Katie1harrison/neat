@@ -43,8 +43,9 @@ class EdgePairPredicate(ABC):
         return self.to_bool()
 
 
-class ParallelAnyDir(EdgePairPredicate):
-    """Edges are parallel (same or opposite direction)."""
+
+class ParallelSameDir(EdgePairPredicate):
+    """Edges are same."""
 
     def add_constraints(
         self,
@@ -53,65 +54,9 @@ class ParallelAnyDir(EdgePairPredicate):
         *,
         only_if: cp_model.BoolVar | None = None,
     ) -> None:
-        max_delta = bound
-        prod_bound = max_delta * max_delta
-        dx1 = model.NewIntVar(-max_delta, max_delta, "dx1")
-        dy1 = model.NewIntVar(-max_delta, max_delta, "dy1")
-        dx2 = model.NewIntVar(-max_delta, max_delta, "dx2")
-        dy2 = model.NewIntVar(-max_delta, max_delta, "dy2")
-        c1 = model.NewIntVar(-prod_bound, prod_bound, "c1")
-        c2 = model.NewIntVar(-prod_bound, prod_bound, "c2")
-
         constraints = [
-            model.Add(dx1 == self.edge1.dx),
-            model.Add(dy1 == self.edge1.dy),
-            model.Add(dx2 == self.edge2.dx),
-            model.Add(dy2 == self.edge2.dy),
-            model.AddMultiplicationEquality(c1, [dx1, dy2]),
-            model.AddMultiplicationEquality(c2, [dy1, dx2]),
-            model.Add(c1 == c2),
-        ]
-        if only_if is not None:
-            for ct in constraints:
-                ct.OnlyEnforceIf(only_if)
-
-    def to_bool(self) -> bool:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        nz1 = (dux != 0) or (duy != 0)
-        nz2 = (dvx != 0) or (dvy != 0)
-        return (cross == 0) and nz1 and nz2
-
-
-class ParallelSameDir(ParallelAnyDir):
-    """Edges are parallel and oriented in the same direction (dot > 0)."""
-
-    def add_constraints(
-        self,
-        model: cp_model.CpModel,
-        bound: int,
-        *,
-        only_if: cp_model.BoolVar | None = None,
-    ) -> None:
-        super().add_constraints(model, bound, only_if=only_if)
-        max_delta = bound
-        prod_bound = max_delta * max_delta
-        dx1 = model.NewIntVar(-max_delta, max_delta, "dx1_s")
-        dy1 = model.NewIntVar(-max_delta, max_delta, "dy1_s")
-        dx2 = model.NewIntVar(-max_delta, max_delta, "dx2_s")
-        dy2 = model.NewIntVar(-max_delta, max_delta, "dy2_s")
-        p1 = model.NewIntVar(-prod_bound, prod_bound, "p1")
-        p2 = model.NewIntVar(-prod_bound, prod_bound, "p2")
-
-        constraints = [
-            model.Add(dx1 == self.edge1.dx),
-            model.Add(dy1 == self.edge1.dy),
-            model.Add(dx2 == self.edge2.dx),
-            model.Add(dy2 == self.edge2.dy),
-            model.AddMultiplicationEquality(p1, [dx1, dx2]),
-            model.AddMultiplicationEquality(p2, [dy1, dy2]),
-            model.Add(p1 + p2 > 0),
+            model.Add(self.edge2.dx == self.edge1.dx),
+            model.Add(self.edge2.dy == self.edge1.dy),
         ]
         if only_if is not None:
             for ct in constraints:
