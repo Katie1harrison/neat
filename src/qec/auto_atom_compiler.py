@@ -298,7 +298,7 @@ class AutoAtomCompiler:
             ),
         )
 
-    def comille_seq(self, timeout: int):
+    def compile_seq(self, timeout: int):
         model = AtomVisitationModel(
             x_checks=self.hx_matrix,
             z_checks=self.hz_matrix,
