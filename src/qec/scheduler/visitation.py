@@ -20,7 +20,7 @@ class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
     def __init__(
-        self, x_checks, z_checks, visit_symmetry_level: int = 1
+        self, x_checks, z_checks, visit_symmetry_level: int = 1, no_swap = False
     ) -> None:
         """Store parity-check matrices without building the solver model."""
 
@@ -32,6 +32,9 @@ class VisitationModel:
         self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
         self.visit_symmetry_level = visit_symmetry_level
+        if no_swap:
+            self.visit_symmetry_level = 0
+        self.no_swap = no_swap
 
     @cached_property
     def num_data_qubits(self) -> int:
@@ -67,12 +70,15 @@ class VisitationModel:
 
         self._apply_check_matrix(self._x_checks, self._x_orders)
         self._apply_check_matrix(self._z_checks, self._z_orders)
-        # self._break_symmetry()
+        self._break_symmetry()
 
         self._add_data_qubit_constraints()
         self._add_ancilla_constraints(self._x_checks, self._x_orders)
         self._add_ancilla_constraints(self._z_checks, self._z_orders)
-        self._add_commutation_constraints()
+        if not self.no_swap:
+            self._add_commutation_constraints()
+        else:
+            self._apply_sequential_gate()
 
     def _create_variables(self, matrix, prefix):
         """Create time variables for ``matrix``."""
@@ -228,6 +234,30 @@ class VisitationModel:
                 )
                 self.model.Add(sum(before_flags) == 2 * parity)
                 # self.model.AddModuloEquality(0, sum(before_flags), 2)
+    def _apply_sequential_gate(self):
+        x_activate = []
+        z_activate = []
+        for qubit in range(self.num_data_qubits):
+            x_activate.extend([
+                self._x_orders[x][qubit]
+                for x in range(len(self._x_checks))
+                if self._x_checks[x][qubit]
+            ])
+            z_activate.extend([
+                self._z_orders[z][qubit]
+                for z in range(len(self._z_checks))
+                if self._z_checks[z][qubit]
+            ])
+        max_x = self.model.NewIntVar(
+            0, self.depth_limit - 1, "max_x"
+        )
+        min_y = self.model.NewIntVar(
+            0, self.depth_limit - 1, "min_y"
+        )
+
+        self.model.AddMaxEquality(max_x, x_activate)
+        self.model.AddMinEquality(min_y, z_activate)
+        self.model.Add(max_x < min_y)
 
     # ------------------------------------------------------------------
     # Solving utilities

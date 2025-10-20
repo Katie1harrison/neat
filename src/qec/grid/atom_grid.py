@@ -66,9 +66,10 @@ class AtomVisitationModel(VisitationModel):
         bound: Bounds,
         predicate: Type[EdgePairPredicate],
         symmetry_level: int = 1,
+        no_swap = False
     ) -> None:
         super().__init__(
-            x_checks, z_checks, visit_symmetry_level=symmetry_level
+            x_checks, z_checks, visit_symmetry_level=symmetry_level, no_swap = no_swap
         )
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate

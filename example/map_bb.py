@@ -93,10 +93,11 @@ if __name__ == "__main__":
         Bounds(xmax=7, ymax=7),
         NoStrictCrossing,
         symmetry_level=0,
+        no_swap= True
     )
     model.set_location_hints(layout)
 
-    timeout = 3600 * 12  # seconds
+    timeout = 600  # seconds
 
-    res = model.find_min_depth(max_attempts=40, max_seconds=timeout)
+    res = model.find_min_depth(max_attempts=60, max_seconds=timeout)
     print(res)
