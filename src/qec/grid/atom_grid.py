@@ -140,7 +140,7 @@ class AtomVisitationModel(VisitationModel):
                 self.model.Add(locs[0][1] == hint[1])
 
         for q, locs in enumerate(self._z_visit_locs):
-            if self._ancilla_loc_hits[1]:
+            if self._ancilla_loc_hits[1][q]:
                 hint = self._ancilla_loc_hits[1][q]
                 logger.debug(f"ancilla z {q} on the {hint}")
 
