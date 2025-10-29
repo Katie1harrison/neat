@@ -63,13 +63,7 @@ class ParallelSameDir(EdgePairPredicate):
                 ct.OnlyEnforceIf(only_if)
 
     def to_bool(self) -> bool:
-        dux, duy = self.edge1.dx, self.edge1.dy
-        dvx, dvy = self.edge2.dx, self.edge2.dy
-        cross = dux * dvy - duy * dvx
-        dot = dux * dvx + duy * dvy
-        nz1 = (dux != 0) or (duy != 0)
-        nz2 = (dvx != 0) or (dvy != 0)
-        return (cross == 0) and (dot > 0) and nz1 and nz2
+        return (self.edge1.dx, self.edge1.dy) == (self.edge2.dx, self.edge2.dy)
 
 
 class NoStrictCrossing(EdgePairPredicate):
