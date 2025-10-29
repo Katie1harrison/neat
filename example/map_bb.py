@@ -4,7 +4,7 @@ from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
-from qec.grid import AtomVisitationModel, Bounds, NoStrictCrossing
+from qec.grid import AtomVisitationModel, Bounds, NoStrictCrossing, ParallelSameDir
 from qec.scheduler import CodeLayout
 
 
@@ -90,14 +90,13 @@ if __name__ == "__main__":
     model = AtomVisitationModel(
         qecc.matrix_x,
         qecc.matrix_z,
-        Bounds(xmax=7, ymax=7),
-        NoStrictCrossing,
+        Bounds(xmax=3*l, ymax=3*m, xmin=-l, ymax= -m),
+        ParallelSameDir,
         symmetry_level=0,
-        no_swap= True
     )
     model.set_location_hints(layout)
 
-    timeout = 600  # seconds
+    timeout = 3600*2  # seconds
 
-    res = model.find_min_depth(max_attempts=60, max_seconds=timeout)
+    res = model.find_min_depth(max_attempts=21, max_seconds=timeout)
     print(res)
