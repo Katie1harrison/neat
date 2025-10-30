@@ -66,6 +66,7 @@ class AtomVisitationModel(VisitationModel):
         bound: Bounds,
         predicate: Type[EdgePairPredicate],
         symmetry_level: int = 1,
+        max_move_distance: int = 0,
     ) -> None:
         super().__init__(
             x_checks, z_checks, visit_symmetry_level=symmetry_level
@@ -87,6 +88,11 @@ class AtomVisitationModel(VisitationModel):
         self._data_loc_hits: Optional[List[Tuple[int, int]]] = None
         self._ancilla_loc_hits: Optional[List[Tuple[int, int]]] = None
         self._grid_symmetry_level: int = symmetry_level
+
+        if max_move_distance == 0:
+            self.max_move_distance = max(
+                bound.row_width, bound.col_height
+            )//2
 
     def set_location_hints(
         self, loc_hits: map[str, List[Tuple[int, int]]]
@@ -484,6 +490,14 @@ class AtomVisitationModel(VisitationModel):
             for locs in self._x_visit_locs + self._z_visit_locs:
                 x0, y0 = locs[t]
                 x1, y1 = locs[t + 1]
+                
+                dist = self.bound.distance(
+                    self.model,
+                    (x0, y0),
+                    (x1, y1),
+                )
+                self.model.Add(dist <= self.max_move_distance)
+                
                 same_x = self.model.NewBoolVar(f"same_x_{locs}_{t}")
                 same_y = self.model.NewBoolVar(f"same_y_{locs}_{t}")
 
@@ -511,15 +525,28 @@ class AtomVisitationModel(VisitationModel):
                 for idx_j, (mj, edge_j) in enumerate(
                     moves[idx_i + 1 :]
                 ):
+                    dist = self.bound.distance(
+                        self.model,
+                        (edge_i.x_start,edge_i.y_start),
+                        (edge_j.x_start,edge_j.y_start),
+                    )
+
+                    # boolean: dist_ok = (distance <= D)
+                    dist_ok = self.model.NewBoolVar("dist_ok")
+                    self.model.Add(dist <= 2*self.max_move_distance).OnlyEnforceIf(dist_ok)
+                    self.model.Add(dist > 2*self.max_move_distance).OnlyEnforceIf(dist_ok.Not())
+
                     both = self.model.NewBoolVar(
                         f"move_pair_{t}_{idx_i}_{idx_j}"
                     )
-                    self.model.AddBoolAnd([mi, mj]).OnlyEnforceIf(
+                    
+                    self.model.AddBoolAnd([mi, mj, dist_ok]).OnlyEnforceIf(
                         both
                     )
                     self.model.AddBoolOr(
-                        [mi.Not(), mj.Not()]
+                        [mi.Not(), mj.Not(), dist_ok.Not()]
                     ).OnlyEnforceIf(both.Not())
+                    
                     self.predicate(edge_i, edge_j).add_constraints(
                         self.model, max_delta, only_if=both
                     )

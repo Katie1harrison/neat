@@ -156,6 +156,25 @@ class Bounds:
             y >= self.ymin and y <= self.ymax
         )
 
+    def distance(self,
+                model: cp_model.CpModel,
+                point1: Tuple[cp_model.IntVar, cp_model.IntVar],
+                point2: Tuple[cp_model.IntVar, cp_model.IntVar])->cp_model.IntVar:
+        """Return the distance between two points."""
+        dx = model.NewIntVar(-self.row_width, self.row_width, "dx")
+        dy = model.NewIntVar(-self.col_height, self.col_height, "dy")
+        ax = model.NewIntVar(0, self.row_width, "ax")
+        ay = model.NewIntVar(0, self.col_height, "ay")
+        dist = model.NewIntVar(0, self.row_width+ self.col_height, "dist")
+
+        # build |xi - xj| + |yi - yj| ≤ D
+        model.Add(dx == point1[0] - point2[0])
+        model.Add(dy == point1[1] - point2[1])
+        model.AddAbsEquality(ax, dx)
+        model.AddAbsEquality(ay, dy)
+        model.Add(dist == ax + ay)
+        
+        return dist
 
 @dataclass()
 class EdgeSet:
