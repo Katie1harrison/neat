@@ -20,7 +20,7 @@ class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
     def __init__(
-        self, x_checks, z_checks, visit_symmetry_level: int = 1, no_swap = False
+        self, x_checks, z_checks, visit_symmetry_level: int = 1
     ) -> None:
         """Store parity-check matrices without building the solver model."""
 
@@ -32,9 +32,6 @@ class VisitationModel:
         self._x_orders = self._z_orders = None
         self.depth_limit: int = 0
         self.visit_symmetry_level = visit_symmetry_level
-        if no_swap:
-            self.visit_symmetry_level = 0
-        self.no_swap = no_swap
 
     @cached_property
     def num_data_qubits(self) -> int:
@@ -75,10 +72,7 @@ class VisitationModel:
         self._add_data_qubit_constraints()
         self._add_ancilla_constraints(self._x_checks, self._x_orders)
         self._add_ancilla_constraints(self._z_checks, self._z_orders)
-        if not self.no_swap:
-            self._add_commutation_constraints()
-        else:
-            self._apply_sequential_gate()
+        self._add_commutation_constraints()
 
     def _create_variables(self, matrix, prefix):
         """Create time variables for ``matrix``."""
