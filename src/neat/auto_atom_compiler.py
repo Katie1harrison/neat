@@ -8,17 +8,16 @@ that can be compared or verified.
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
 from functools import cached_property
 from typing import List
 
 import numpy as np
+from math import sqrt, ceil
 
 # from loguru import logger
 from qldpc.codes import CSSCode
 
-from neat.decoder import AtomDecoderConfig, StimNoiseSimulator
+from neat.decoder import DecoderConfig, StimSimulator
 from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing
 from neat.scheduler import (
     CodeLayout,
@@ -33,59 +32,6 @@ from neat.scheduler import (
     naive_schedule,
 )
 
-
-@dataclass(frozen=True)
-class CompilationResult:
-    """Bundle of all scheduling strategies."""
-
-    naive: ScheduleInfo
-    color: ScheduleInfo
-    smt: ScheduleInfo
-
-    def check(self) -> bool:
-        """check if those three methods equally finished gates"""
-        naive_schedule_flat = self.naive.full_schedule.flat()
-        color_schedule_flat = self.color.full_schedule.flat()
-        smt_schedule_flat = self.smt.full_schedule.flat()
-        return (
-            naive_schedule_flat
-            == color_schedule_flat
-            == smt_schedule_flat
-        )
-
-    # ------------------------------------------------------------------
-    # JSON serialization helpers
-    def to_dict(self) -> dict:
-        """Return a JSON-serializable dictionary representation."""
-
-        return {
-            "naive": self.naive.to_dict(),
-            "color": self.color.to_dict(),
-            "smt": self.smt.to_dict(),
-        }
-
-    @classmethod
-    def from_dict(cls, data: dict) -> "CompilationResult":
-        """Create a :class:`CompilationResult` from a dictionary."""
-
-        return cls(
-            naive=ScheduleInfo.from_dict(data["naive"]),
-            color=ScheduleInfo.from_dict(data["color"]),
-            smt=ScheduleInfo.from_dict(data["smt"]),
-        )
-
-    def to_json(self) -> str:
-        """Serialize this result bundle to a JSON string."""
-
-        return json.dumps(self.to_dict())
-
-    @classmethod
-    def from_json(cls, data: str) -> "CompilationResult":
-        """Deserialize from a JSON string."""
-
-        return cls.from_dict(json.loads(data))
-
-
 class AutoAtomCompiler:
     """Utility to generate stabilizer measurement schedules.
 
@@ -99,12 +45,16 @@ class AutoAtomCompiler:
         Whether to use the more thorough CP-SAT solver in SMT scheduling.
     """
 
-    def __init__(self, code: CSSCode, bound: Bounds) -> None:
+    def __init__(self, code: CSSCode, bound: Bounds = None) -> None:
         self._code = code
-        self._simulator = StimNoiseSimulator(
+        self._simulator = StimSimulator(
             self.layout, self.code.get_logical_ops()
         )
-        self._bound = bound
+        if bound is None:
+            n = range(self._code.num_checks + self._code.num_qubits)
+            self._bound = Bounds(ceil(n)+1, ceil(n)+1)
+        else:
+            self._bound = bound
 
     # -- Code property with invalidation -------------------------------------
     @property
@@ -269,7 +219,7 @@ class AutoAtomCompiler:
         row_z, col_z = max_row_column_weight(self.hz_matrix)
         return max(row_x, col_x, row_z, col_z)
 
-    def compile_smt_schedule(self, timeout: int) -> VisitationResult:
+    def compile_smt_visit(self, timeout: int) -> VisitationResult:
         """Compile circuits using the SMT-based optimizer."""
         max_attempts = 2 * self.tanner_graph_degree
 
@@ -288,15 +238,16 @@ class AutoAtomCompiler:
     def visit_to_schedule(self, visit: VisitationResult):
         return convert_schedule(visit=visit, layout=self.layout)
 
-    def compile_all_schedule(self, timeout: int) -> CompilationResult:
-        """Run all scheduling strategies."""
-        return CompilationResult(
-            naive=self.visit_to_schedule(self.compile_naive_visit()),
-            color=self.visit_to_schedule(self.compile_color_visit()),
-            smt=self.visit_to_schedule(
-                self.compile_smt_schedule(timeout)
-            ),
+    def compile_map_with_visit(self, timeout=600, max_attempts=20):
+        model = AtomVisitationModel(
+            self.hx_matrix,
+            self.hz_matrix,
+            self._bound,
+            NoStrictCrossing
         )
+        visit, locs = model.find_min_depth(max_attempts=max_attempts, max_seconds=timeout)
+        
+        return visit, locs
 
     def decoder(
         self,

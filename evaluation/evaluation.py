@@ -10,7 +10,7 @@ from pathlib import Path
 
 from loguru import logger
 
-import registry as registry
+import codes as codes
 
 
 def safe_name(key: str) -> str:
@@ -62,7 +62,7 @@ def main():
     spec.loader.exec_module(mod)  # type: ignore
 
     # After import, registry should be filled
-    reg = registry.REGISTRY
+    reg = codes.REGISTRY
     print(reg)
     logger.info(f"success import following codes: {reg}")
     if not reg:
