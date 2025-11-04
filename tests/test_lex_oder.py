@@ -3,7 +3,7 @@ import itertools
 import pytest
 from ortools.sat.python import cp_model
 
-from qec.sat import add_lex_leq
+from neat.sat import add_lex_leq
 
 
 def _solve(model):

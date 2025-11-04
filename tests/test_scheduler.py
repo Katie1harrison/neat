@@ -1,6 +1,6 @@
 import numpy as np
 
-from qec.scheduler import (
+from neat.scheduler import (
     CodeLayout,
     ColoringModel,
     ScheduleInfo,

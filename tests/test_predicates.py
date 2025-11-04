@@ -1,6 +1,6 @@
 """Unit tests for grid edge predicates."""
 
-from qec.grid import (
+from neat.grid import (
     DirectedLine,
     NoStrictCrossing,
     ParallelAnyDir,

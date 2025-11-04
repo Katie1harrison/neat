@@ -1,10 +1,10 @@
-"""Unit tests for :mod:`qec.grid_edge_smt`."""
+"""Unit tests for :mod:`neat.grid_edge_smt`."""
 
 from __future__ import annotations
 
 from ortools.sat.python import cp_model
 
-from qec.grid import (
+from neat.grid import (
     Bounds,
     DirectedLine,
     EdgeSet,

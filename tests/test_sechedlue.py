@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from qec.scheduler import (
+from neat.scheduler import (
     CircuitScheduler,
     ScheduleProblem,
     max_row_column_weight,

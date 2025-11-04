@@ -2,8 +2,8 @@
 
 from qldpc import codes
 
-from qec.auto_atom_compiler import AutoAtomCompiler
-from qec.decoder import DecoderConfig, StimNoiseSimulator
+from neat.auto_atom_compiler import AutoAtomCompiler
+from neat.decoder import DecoderConfig, StimNoiseSimulator
 
 
 def test_simulator_returns_error_rates() -> None:

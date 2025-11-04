@@ -1,5 +1,5 @@
-from qec.auto_atom_compiler import CompilationResult
-from qec.scheduler import CNOTGate, GateLayer, Schedule, ScheduleInfo
+from neat.auto_atom_compiler import CompilationResult
+from neat.scheduler import CNOTGate, GateLayer, Schedule, ScheduleInfo
 
 
 def test_schedule_json_roundtrip() -> None:
