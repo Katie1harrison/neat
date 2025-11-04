@@ -6,8 +6,8 @@ from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
-from qec.grid import Bounds, NoStrictCrossing
-from qec.grid.atom_grid import AtomVisitationModel
+from neat.grid import Bounds, NoStrictCrossing
+from neat.grid.atom_grid import AtomVisitationModel
 
 if __name__ == "__main__":
     # qecc = hgp_code

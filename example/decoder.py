@@ -6,7 +6,7 @@ from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
-from qec.auto_atom_compiler import AutoAtomCompiler
+from neat.auto_atom_compiler import AutoAtomCompiler
 
 if __name__ == "__main__":
     # qecc = hgp_code
