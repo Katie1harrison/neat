@@ -10,8 +10,7 @@ from pathlib import Path
 
 from loguru import logger
 
-import qec.registry as registry
-from qec import AutoCompiler
+import evualtion.registry as registry
 
 
 def safe_name(key: str) -> str:
