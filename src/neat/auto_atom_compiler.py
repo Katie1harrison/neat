@@ -18,9 +18,9 @@ import numpy as np
 # from loguru import logger
 from qldpc.codes import CSSCode
 
-from qec.decoder import DecoderConfig, StimNoiseSimulator
-from qec.grid import AtomVisitationModel, Bounds, NoStrictCrossing
-from qec.scheduler import (
+from neat.decoder import DecoderConfig, StimNoiseSimulator
+from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing
+from neat.scheduler import (
     CodeLayout,
     ColoringModel,
     Qubit,

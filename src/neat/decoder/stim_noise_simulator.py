@@ -16,8 +16,8 @@ from stim import (  # pylint: disable=E0611
     target_rec,
 )
 
-from qec.decoder.config import DecoderConfig
-from qec.scheduler import CodeLayout, Schedule
+from neat.decoder.config import DecoderConfig
+from neat.scheduler import CodeLayout, Schedule
 
 
 class StimNoiseSimulator:

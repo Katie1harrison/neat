@@ -11,8 +11,8 @@ from typing import List, Optional, Tuple, Type
 from loguru import logger
 from ortools.sat.python import cp_model
 
-from qec.sat import add_lex_leq
-from qec.scheduler import (
+from neat.sat import add_lex_leq
+from neat.scheduler import (
     VisitationModel,
     VisitationResult,
     max_row_column_weight,
@@ -65,11 +65,10 @@ class AtomVisitationModel(VisitationModel):
         z_checks,
         bound: Bounds,
         predicate: Type[EdgePairPredicate],
-        symmetry_level: int = 1,
-        max_move_distance: int = 0,
+        symmetry_level: int = 1
     ) -> None:
         super().__init__(
-            x_checks, z_checks, visit_symmetry_level=symmetry_level
+            x_checks, z_checks, symmetry_level=symmetry_level
         )
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate
@@ -85,155 +84,16 @@ class AtomVisitationModel(VisitationModel):
         ] = None
         self._lights: Optional[List[cp_model.BoolVarT]] = None
 
-        self._data_loc_hits: Optional[List[Tuple[int, int]]] = None
-        self._ancilla_loc_hits: Optional[List[Tuple[int, int]]] = None
-        self._grid_symmetry_level: int = symmetry_level
-
-        if max_move_distance == 0:
-            self.max_move_distance = max(
-                bound.row_width, bound.col_height
-            )//2
-
-    def set_location_hints(
-        self, loc_hits: map[str, List[Tuple[int, int]]]
-    ) -> None:
-        """Set location hints for data qubits and ancilla qubits."""
-        self._data_loc_hits = loc_hits["Data"]
-        self._ancilla_loc_hits = (
-            loc_hits["X Check"],
-            loc_hits["Z Check"],
-        )
-
-        assert len(self._data_loc_hits) == self.num_data_qubits
-        assert len(self._ancilla_loc_hits[0]) == len(self._x_checks)
-        assert len(self._ancilla_loc_hits[1]) == len(self._z_checks)
-
     def _build_model(self, depth_limit: int) -> None:
         super()._build_model(depth_limit)
         self._create_loc_variables()
 
-        if self._data_loc_hits:
-            self._set_locs()
-        else:
-            self._lights_constraints()
-            self._break_grid_symmetry()
+        self._lights_constraints()
+        self._break_grid_symmetry()
 
         self._link_location_constraints()
         self._add_locations_constraints()
         self._check_move()
-
-    def _set_locs(self) -> None:
-        """Make an initial guess for the qubit locations."""
-        assert self._qubit_locs is not None
-        assert self._x_visit_locs is not None
-        assert self._z_visit_locs is not None
-
-        for q, loc in enumerate(self._qubit_locs):
-            if self._data_loc_hits[q]:
-                hint = self._data_loc_hits[q]
-                logger.debug(f"qubit {q} on the {hint}")
-
-                self.model.Add(loc[0] == hint[0])
-                self.model.Add(loc[1] == hint[1])
-
-        for q, locs in enumerate(self._x_visit_locs):
-            if self._ancilla_loc_hits[0][q]:
-                hint = self._ancilla_loc_hits[0][q]
-                logger.debug(f"ancilla x {q} on the {hint}")
-
-                self.model.Add(locs[0][0] == hint[0])
-                self.model.Add(locs[0][1] == hint[1])
-
-        for q, locs in enumerate(self._z_visit_locs):
-            if self._ancilla_loc_hits[1][q]:
-                hint = self._ancilla_loc_hits[1][q]
-                logger.debug(f"ancilla z {q} on the {hint}")
-
-                self.model.Add(locs[0][0] == hint[0])
-                self.model.Add(locs[0][1] == hint[1])
-
-    def try_order_solve(
-        self,
-        order_res: VisitationResult,
-        max_seconds: int,
-        max_attempt: int = 0,
-        min_attempt: int = 0,
-    ):
-        self.visit_symmetry_level = (
-            0  # given the visit order, the symmetry is be break
-        )
-        min_attempt = max(min_attempt, order_res.depth)
-        for depth in range(min_attempt, max_attempt):
-            logger.info(f"try depth= {depth}")
-            self._build_model(depth)
-            self._set_order(order_res=order_res)
-
-            solver = self._build_solver(max_seconds)
-            status = solver.Solve(self.model)
-
-            if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                logger.info(
-                    f"Perfect Solution for T_max = {self.depth_limit}:"
-                )
-                return self._build_solution(solver)
-            if status == cp_model.INFEASIBLE:
-                logger.critical(
-                    "No solution exists! (no timeout problem)"
-                )
-            elif status == cp_model.UNKNOWN:
-                logger.critical(
-                    "No solution found within time limit (timeout)."
-                )
-            elif status == cp_model.MODEL_INVALID:
-                logger.critical(
-                    "The model is invalid — check constraints/variables."
-                )
-            else:
-                logger.error("Error: Unexpected solver status!")
-
-        return None
-
-    def _set_order(self, order_res: VisitationResult):
-
-        # Add constraints for visit orders
-        for orders, visit_orders in [
-            (self._x_orders, order_res.x_check_orders),
-            (self._z_orders, order_res.z_check_orders),
-        ]:
-            for ancilla_idx, order in enumerate(orders):
-                for qubit_idx, tick in enumerate(order):
-                    visit_value = visit_orders[ancilla_idx][qubit_idx]
-                    if visit_value != -1:
-                        self.model.Add(tick >= visit_value)
-
-        # Add ordering constraints between checks
-        for qubit_idx in range(order_res.num_data_qubit):
-            # Compare all pairs within same type
-            for orders, check_orders in [
-                (self._x_orders, order_res.x_check_orders),
-                (self._z_orders, order_res.z_check_orders),
-            ]:
-                for idx, idx_j in combinations(range(len(orders)), 2):
-                    if (
-                        check_orders[idx_j][qubit_idx]
-                        > check_orders[idx][qubit_idx]
-                    ):
-                        self.model.Add(
-                            orders[idx_j][qubit_idx]
-                            > orders[idx][qubit_idx]
-                        )
-            # Compare X checks with Z checks
-            for x_idx, z_idx in product(
-                range(len(self._x_orders)), range(len(self._z_orders))
-            ):
-                if (
-                    order_res.z_check_orders[z_idx][qubit_idx]
-                    > order_res.x_check_orders[x_idx][qubit_idx]
-                ):
-                    self.model.Add(
-                        self._z_orders[z_idx][qubit_idx]
-                        > self._x_orders[x_idx][qubit_idx]
-                    )
 
     def _create_loc_variables(self) -> None:
         """Create coordinate variables for data qubits and ancilla visits."""
@@ -293,9 +153,9 @@ class AtomVisitationModel(VisitationModel):
         self.model.Add(sum(self._lights) >= min_depth)
 
     def _break_grid_symmetry(self):
-        if self._grid_symmetry_level == 0:
+        if self.symmetry_level == 0:
             return
-        if self._grid_symmetry_level == 1:
+        if self.symmetry_level == 1:
             self._easy_grid_breaker()
         else:
             self._lex_grid_breaker()
@@ -490,14 +350,6 @@ class AtomVisitationModel(VisitationModel):
             for locs in self._x_visit_locs + self._z_visit_locs:
                 x0, y0 = locs[t]
                 x1, y1 = locs[t + 1]
-                
-                dist = self.bound.distance(
-                    self.model,
-                    (x0, y0),
-                    (x1, y1),
-                )
-                self.model.Add(dist <= self.max_move_distance)
-                
                 same_x = self.model.NewBoolVar(f"same_x_{locs}_{t}")
                 same_y = self.model.NewBoolVar(f"same_y_{locs}_{t}")
 
@@ -525,28 +377,15 @@ class AtomVisitationModel(VisitationModel):
                 for idx_j, (mj, edge_j) in enumerate(
                     moves[idx_i + 1 :]
                 ):
-                    dist = self.bound.distance(
-                        self.model,
-                        (edge_i.x_start,edge_i.y_start),
-                        (edge_j.x_start,edge_j.y_start),
-                    )
-
-                    # boolean: dist_ok = (distance <= D)
-                    dist_ok = self.model.NewBoolVar("dist_ok")
-                    self.model.Add(dist <= 2*self.max_move_distance).OnlyEnforceIf(dist_ok)
-                    self.model.Add(dist > 2*self.max_move_distance).OnlyEnforceIf(dist_ok.Not())
-
                     both = self.model.NewBoolVar(
                         f"move_pair_{t}_{idx_i}_{idx_j}"
                     )
-                    
-                    self.model.AddBoolAnd([mi, mj, dist_ok]).OnlyEnforceIf(
+                    self.model.AddBoolAnd([mi, mj]).OnlyEnforceIf(
                         both
                     )
                     self.model.AddBoolOr(
-                        [mi.Not(), mj.Not(), dist_ok.Not()]
+                        [mi.Not(), mj.Not()]
                     ).OnlyEnforceIf(both.Not())
-                    
                     self.predicate(edge_i, edge_j).add_constraints(
                         self.model, max_delta, only_if=both
                     )
