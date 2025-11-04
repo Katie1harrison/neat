@@ -18,7 +18,7 @@ import numpy as np
 # from loguru import logger
 from qldpc.codes import CSSCode
 
-from neat.decoder import DecoderConfig, StimNoiseSimulator
+from neat.decoder import AtomDecoderConfig, StimNoiseSimulator
 from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing
 from neat.scheduler import (
     CodeLayout,
@@ -298,28 +298,10 @@ class AutoAtomCompiler:
             ),
         )
 
-    def compile_seq(self, timeout: int):
-        model = AtomVisitationModel(
-            x_checks=self.hx_matrix,
-            z_checks=self.hz_matrix,
-            bound=self._bound,
-            predicate=NoStrictCrossing,
-        )
-
-        model.try_order_solve(
-            order_res=self.compile_naive_visit(), max_seconds=timeout
-        )
-        model.try_order_solve(
-            order_res=self.compile_color_visit(), max_seconds=timeout
-        )
-        model.try_order_solve(
-            order_res=self.compile_smt_visit(), max_seconds=timeout
-        )
-
     def decoder(
         self,
         schedule_info: ScheduleInfo,
-        decoder_config: DecoderConfig | None = None,
+        decoder_config: AtomDecoderConfig | None = None,
     ):
         """
         simulate the schedule with noise using stim,
@@ -327,7 +309,7 @@ class AutoAtomCompiler:
         """
         self.verify_compile(schedule_info=schedule_info)
         if not decoder_config:
-            decoder_config = DecoderConfig()
+            decoder_config = AtomDecoderConfig()
 
         self._simulator.config = decoder_config
         return self._simulator.simulate(

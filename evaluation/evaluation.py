@@ -10,7 +10,7 @@ from pathlib import Path
 
 from loguru import logger
 
-import evualtion.registry as registry
+import registry as registry
 
 
 def safe_name(key: str) -> str:

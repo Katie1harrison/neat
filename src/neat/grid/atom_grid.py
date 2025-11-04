@@ -4,9 +4,11 @@ add location variables and constraints to visitation model
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from itertools import combinations, product
-from typing import List, Optional, Tuple, Type
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
 from loguru import logger
 from ortools.sat.python import cp_model
@@ -54,6 +56,61 @@ class AtomLocations:
     def num_data_qubits(self) -> int:
         """Return the number of data qubits."""
         return len(self.data_locations)
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Return a JSON-serialisable representation of the locations."""
+
+        return {
+            "data_locations": [list(loc) for loc in self.data_locations],
+            "x_visit_locations": [
+                [list(loc) for loc in ancilla_visits]
+                for ancilla_visits in self.x_visit_locations
+            ],
+            "z_visit_locations": [
+                [list(loc) for loc in ancilla_visits]
+                for ancilla_visits in self.z_visit_locations
+            ],
+            "light": list(self.light),
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Dict[str, Any]) -> "AtomLocations":
+        """Reconstruct :class:`AtomLocations` from a dictionary."""
+
+        def _as_tuple_list(
+            locations: List[List[int]],
+        ) -> List[Tuple[int, int]]:
+            return [tuple(int(coord) for coord in loc) for loc in locations]
+
+        def _as_nested_tuple_list(
+            locations: List[List[List[int]]]
+        ) -> List[List[Tuple[int, int]]]:
+            return [_as_tuple_list(ancilla) for ancilla in locations]
+
+        return cls(
+            data_locations=_as_tuple_list(payload["data_locations"]),
+            x_visit_locations=_as_nested_tuple_list(
+                payload["x_visit_locations"]
+            ),
+            z_visit_locations=_as_nested_tuple_list(
+                payload["z_visit_locations"]
+            ),
+            light=[bool(value) for value in payload["light"]],
+        )
+
+    def to_json_file(self, path: Union[str, Path]) -> None:
+        """Write the atom locations to a JSON file."""
+
+        with Path(path).open("w", encoding="utf-8") as handle:
+            json.dump(self.to_dict(), handle, indent=2)
+
+    @classmethod
+    def from_json_file(cls, path: Union[str, Path]) -> "AtomLocations":
+        """Load atom locations from a JSON file."""
+
+        with Path(path).open("r", encoding="utf-8") as handle:
+            payload: Dict[str, Any] = json.load(handle)
+        return cls.from_dict(payload)
 
 
 class AtomVisitationModel(VisitationModel):

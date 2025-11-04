@@ -1,6 +1,6 @@
 """Utilities for reasoning about directed edges on a grid."""
 
-from .atom_grid import AtomVisitationModel
+from .atom_grid import AtomVisitationModel, AtomLocations
 from .geometry import (
     Bounds,
     DirectedEdge,
@@ -30,4 +30,5 @@ __all__ = [
     "GridSolution",
     "ModelConfig",
     "AtomVisitationModel",
+    "AtomLocations"
 ]
