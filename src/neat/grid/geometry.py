@@ -107,12 +107,12 @@ class Bounds:
     def row_width(self):
         """return the grid's row width"""
 
-        return self.ymax - self.ymin + 1
+        return self.xmax - self.xmin + 1
 
     @property
     def col_height(self):
         """return the grid's col height"""
-        return self.xmax - self.xmin + 1
+        return self.ymax - self.ymin + 1
 
     @property
     def size(self) -> int:
@@ -144,7 +144,7 @@ class Bounds:
     ) -> cp_model.IntVar:
         """Return the 1D index of the grid point at (x, y)."""
         idx = model.NewIntVar(0, self.size - 1, f"idx_{x}_{y}")
-        model.Add(idx == x * self.row_width + y)
+        model.Add(idx == y * self.row_width + x)
 
         return idx
 

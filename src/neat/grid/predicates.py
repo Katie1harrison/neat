@@ -24,9 +24,6 @@ class EdgePairPredicate(ABC):
     def add_constraints(
         self,
         model: cp_model.CpModel,
-        bound: int,
-        *,
-        only_if: cp_model.BoolVar | None = None,
     ) -> None:
         """Add CP-SAT constraints enforcing the predicate."""
 
@@ -45,17 +42,28 @@ class ParallelSameDir(EdgePairPredicate):
     def add_constraints(
         self,
         model: cp_model.CpModel,
-        bound: int,
-        *,
-        only_if: cp_model.BoolVar | None = None,
-    ) -> None:
-        constraints = [
-            model.Add(self.edge2.dx == self.edge1.dx),
-            model.Add(self.edge2.dy == self.edge1.dy),
-        ]
-        if only_if is not None:
-            for ct in constraints:
-                ct.OnlyEnforceIf(only_if)
+    ) -> cp_model.IntVar:
+        
+        # parallel ⇔ (dx equal AND dy equal)
+        parallel = model.NewBoolVar("parallel")
+
+        # Reified equalities
+        eq_dx = model.NewBoolVar("eq_dx")
+        eq_dy = model.NewBoolVar("eq_dy")
+
+        # Link eq_dx ↔ (dx1 == dx2)
+        model.Add(self.edge1.dx == self.edge2.dx).OnlyEnforceIf(eq_dx)
+        model.Add(self.edge1.dx != self.edge2.dx).OnlyEnforceIf(eq_dx.Not())
+
+        # Link eq_dy ↔ (dy1 == dy2)
+        model.Add(self.edge1.dy == self.edge2.dy).OnlyEnforceIf(eq_dy)
+        model.Add(self.edge1.dy != self.edge2.dy).OnlyEnforceIf(eq_dy.Not())
+
+        # parallel ↔ (eq_dx ∧ eq_dy) using AddMultiplicationEquality
+        model.AddMultiplicationEquality(parallel, [eq_dx, eq_dy])
+
+        return parallel
+            
 
     def to_bool(self) -> bool:
         return (self.edge1.dx, self.edge1.dy) == (self.edge2.dx, self.edge2.dy)
@@ -67,54 +75,70 @@ class NoStrictCrossing(EdgePairPredicate):
     def add_constraints(
         self,
         model: cp_model.CpModel,
-        bound: int,
-        *,
-        only_if: cp_model.BoolVar | None = None,
-    ) -> None:
-        a0, a1, a2, a3 = (
-            self.edge1.x_start,
-            self.edge1.x_end,
-            self.edge1.y_start,
-            self.edge1.y_end,
+    ) -> cp_model.IntVar:
+        x0, x0_, y0, y0_ = (
+            self.edge1.x_start, self.edge1.x_end,
+            self.edge1.y_start, self.edge1.y_end,
         )
-        b0, b1, b2, b3 = (
-            self.edge2.x_start,
-            self.edge2.x_end,
-            self.edge2.y_start,
-            self.edge2.y_end,
+        x1, x1_, y1, y1_ = (
+            self.edge2.x_start, self.edge2.x_end,
+            self.edge2.y_start, self.edge2.y_end,
         )
 
-        constraints: list[cp_model.Constraint] = []
+        def check_dimension(a, a_, b, b_):
+            """
+            Directly encode: relationship between (a,b) must match relationship between (a_,b_)
+            Using a more compact encoding with fewer intermediate variables.
+            """
+            valid = model.NewBoolVar("")
+            
+            # Approach: Use implications directly without storing all comparisons
+            # valid is true iff one of these holds:
+            # 1. a == b AND a_ == b_
+            # 2. a < b AND a_ < b_  
+            # 3. a > b AND a_ > b_
+            
+            # Create only the boolean variables we actually need
+            case_eq = model.NewBoolVar("")
+            case_lt = model.NewBoolVar("")
+            case_gt = model.NewBoolVar("")
+            
+            # Case 1: both equal
+            model.Add(a == b).OnlyEnforceIf(case_eq)
+            model.Add(a_ == b_).OnlyEnforceIf(case_eq)
+            model.AddBoolOr([a != b, a_ != b_]).OnlyEnforceIf(case_eq.Not())
+            
+            # Case 2: both less than
+            model.Add(a < b).OnlyEnforceIf(case_lt)
+            model.Add(a_ < b_).OnlyEnforceIf(case_lt)
+            model.AddBoolOr([a >= b, a_ >= b_]).OnlyEnforceIf(case_lt.Not())
+            
+            # Case 3: both greater than
+            model.Add(a > b).OnlyEnforceIf(case_gt)
+            model.Add(a_ > b_).OnlyEnforceIf(case_gt)
+            model.AddBoolOr([a <= b, a_ <= b_]).OnlyEnforceIf(case_gt.Not())
+            
+            # valid iff at least one case holds
+            model.AddBoolOr([case_eq, case_lt, case_gt]).OnlyEnforceIf(valid)
+            model.AddBoolAnd([case_eq.Not(), case_lt.Not(), case_gt.Not()]).OnlyEnforceIf(valid.Not())
+            
+            return valid
 
-        def no_combo(c1_true, c1_false, c2_true, c2_false):
-            b1v = model.NewBoolVar("c1")
-            b2v = model.NewBoolVar("c2")
-            constraints.append(model.Add(c1_true).OnlyEnforceIf(b1v))
-            constraints.append(model.Add(c1_false).OnlyEnforceIf(b1v.Not()))
-            constraints.append(model.Add(c2_true).OnlyEnforceIf(b2v))
-            constraints.append(model.Add(c2_false).OnlyEnforceIf(b2v.Not()))
-            constraints.append(model.AddBoolOr([b1v.Not(), b2v.Not()]))
-
-        no_combo(a0 == b0, a0 != b0, a1 != b1, a1 == b1)
-        no_combo(a1 == b1, a1 != b1, a0 != b0, a0 == b0)
-        no_combo(a0 < b0, a0 >= b0, a1 >= b1, a1 < b1)
-        no_combo(a0 > b0, a0 <= b0, a1 <= b1, a1 > b1)
-        no_combo(a2 == b2, a2 != b2, a3 != b3, a3 == b3)
-        no_combo(a3 == b3, a3 != b3, a2 != b2, a2 == b2)
-        no_combo(a2 < b2, a2 >= b2, a3 >= b3, a3 < b3)
-        no_combo(a2 > b2, a2 <= b2, a3 <= b3, a3 > b3)
-
-        if only_if is not None:
-            for ct in constraints:
-                ct.OnlyEnforceIf(only_if)
+        x_valid = check_dimension(x0, x0_, x1, x1_)
+        y_valid = check_dimension(y0, y0_, y1, y1_)
+        
+        overall_valid = model.NewBoolVar("constraint_satisfied")
+        model.AddMultiplicationEquality(overall_valid, [x_valid, y_valid])
+        
+        return overall_valid
 
     def to_bool(self) -> bool:
-        def check(a0, a1, b0, b1):
+        def check(a, a_, b, b_):
             return not (
-                (a0 == b0 and a1 != b1)
-                or (a1 == b1 and a0 != b0)
-                or (a0 < b0 and a1 >= b1)
-                or (a0 > b0 and a1 <= b1)
+                (a == b and a_ != b_)
+                or (a_ == b_ and a != b)
+                or (a < b and a_ >= b_)
+                or (a > b and a_ <= b_)
             )
 
         return check(

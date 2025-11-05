@@ -155,6 +155,9 @@ class AtomVisitationModel(VisitationModel):
             )
             for q in range(self.num_data_qubits)
         ]
+        self._qubit_locs_index = [
+            self.bound.encoder_idx(self.model, x,y) for (x,y) in self._qubit_locs
+        ]
 
         self._x_visit_locs = [
             [
@@ -170,6 +173,11 @@ class AtomVisitationModel(VisitationModel):
             ]
             for x_ancilla in range(len(self._x_checks))
         ]
+        self._x_visit_locs_index = [
+            [
+                self.bound.encoder_idx(self.model, x,y) for (x,y) in ancilla_locs
+            ] for ancilla_locs in self._x_visit_locs
+        ]
 
         self._z_visit_locs = [
             [
@@ -184,6 +192,11 @@ class AtomVisitationModel(VisitationModel):
                 for t in range(self.depth_limit)
             ]
             for z_ancilla in range(len(self._z_checks))
+        ]
+        self._z_visit_locs_index = [
+            [
+                self.bound.encoder_idx(self.model,x,y) for (x,y) in ancilla_locs
+            ] for ancilla_locs in self._z_visit_locs
         ]
 
         self._lights = [
@@ -263,28 +276,24 @@ class AtomVisitationModel(VisitationModel):
 
         # unify X/Z handling
         families = [
-            (self._x_orders, self._x_visit_locs),
-            (self._z_orders, self._z_visit_locs),
+            (self._x_orders, self._x_visit_locs_index),
+            (self._z_orders, self._z_visit_locs_index),
         ]
         for t in range(self.depth_limit):
-            for q, (qx, qy) in enumerate(self._qubit_locs):
+            for q, q_idx in enumerate(self._qubit_locs_index):
                 # ancilla a applies a gate to qubit q exactly
                 # when it is at that qubit’s location
                 # and the control light is active,
                 # and the schedule records this time.
-                q_idx = self.bound.encoder_idx(self.model, qx, qy)
-
-                for orders, visit_locs in families:
-                    for a, locs in enumerate(visit_locs):
+                for orders, visit_locs_idx in families:
+                    for a, ancilla_locs_idx in enumerate(visit_locs_idx):
                         # Bool: iif ancilla a visits qubit q at time t ?
                         on_t = self.model.NewBoolVar(f"{a}_on_{q}_t{t}")
                         # Bool: iif applying the gate (a,q) at time t ?
                         apply_t = self.model.NewBoolVar(f"apply_{a}_{q}_t{t}")
 
                         # on_t <=> ancilla a visits qubit q at time t
-                        a_idx = self.bound.encoder_idx(
-                            self.model, locs[t][0], locs[t][1]
-                        )
+                        a_idx = ancilla_locs_idx[t]
                         self.model.Add(a_idx == q_idx).OnlyEnforceIf(on_t)
                         self.model.Add(a_idx != q_idx).OnlyEnforceIf(on_t.Not())
 
@@ -322,61 +331,44 @@ class AtomVisitationModel(VisitationModel):
         """Ensure each data qubit occupies a unique coordinate."""
 
         self.model.AddAllDifferent(
-            [
-                self.bound.encoder_idx(self.model, loc[0], loc[1])
-                for loc in self._qubit_locs
-            ]
+            self._qubit_locs_index
         )
         for t in range(self.depth_limit):
             locs = [
-                self.bound.encoder_idx(self.model, x_locs[t][0], x_locs[t][1])
-                for x_locs in self._x_visit_locs
+                self._x_visit_locs_index[ancilla][t]
+                for ancilla in range(len(self._x_checks))
             ] + [
-                self.bound.encoder_idx(self.model, z_locs[t][0], z_locs[t][1])
-                for z_locs in self._z_visit_locs
+                self._z_visit_locs_index[ancilla][t]
+                for ancilla in range(len(self._z_checks))
             ]
+            logger.debug(f"{locs} all different when {t}")
             self.model.AddAllDifferent(locs)
 
     def _check_move(self) -> None:
         """Add movement predicates between successive ancilla positions."""
 
-        max_delta = max(
-            self.bound.xmax - self.bound.xmin,
-            self.bound.ymax - self.bound.ymin,
-        )
         for t in range(self.depth_limit - 1):
             moves: List[Tuple[cp_model.BoolVar, DirectedLine]] = []
 
-            for locs in self._x_visit_locs + self._z_visit_locs:
-                x0, y0 = locs[t]
-                x1, y1 = locs[t + 1]
-                same_x = self.model.NewBoolVar(f"same_x_{locs}_{t}")
-                same_y = self.model.NewBoolVar(f"same_y_{locs}_{t}")
+            for label, idx_block, loc_block in (
+                ("X", self._x_visit_locs_index, self._x_visit_locs),
+                ("Z", self._z_visit_locs_index, self._z_visit_locs),
+            ):
+                for ancilla, locs_idx in enumerate(idx_block):
+                    mv = self.model.NewBoolVar(f"mov_{label}_{ancilla}_{t}")
+                    self.model.Add(locs_idx[t] != locs_idx[t + 1]).OnlyEnforceIf(mv)
+                    self.model.Add(locs_idx[t] == locs_idx[t + 1]).OnlyEnforceIf(mv.Not())
+                    moves.append((
+                        mv,
+                        DirectedLine.from_nodes(loc_block[ancilla][t], loc_block[ancilla][t + 1]),
+                    ))
 
-                self.model.Add(x0 == x1).OnlyEnforceIf(same_x)
-                self.model.Add(x0 != x1).OnlyEnforceIf(same_x.Not())
-                self.model.Add(y0 == y1).OnlyEnforceIf(same_y)
-                self.model.Add(y0 != y1).OnlyEnforceIf(same_y.Not())
-
-                move_i = self.model.NewBoolVar(f"mov_{locs}_{t}")
-                self.model.AddBoolAnd([same_x, same_y]).OnlyEnforceIf(move_i.Not())
-                self.model.AddBoolOr([same_x.Not(), same_y.Not()]).OnlyEnforceIf(move_i)
-
-                moves.append(
-                    (
-                        move_i,
-                        DirectedLine.from_nodes((x0, y0), (x1, y1)),
-                    )
-                )
 
             for idx_i, (mi, edge_i) in enumerate(moves):
                 for idx_j, (mj, edge_j) in enumerate(moves[idx_i + 1 :]):
-                    both = self.model.NewBoolVar(f"move_pair_{t}_{idx_i}_{idx_j}")
-                    self.model.AddBoolAnd([mi, mj]).OnlyEnforceIf(both)
-                    self.model.AddBoolOr([mi.Not(), mj.Not()]).OnlyEnforceIf(both.Not())
-                    self.predicate(edge_i, edge_j).add_constraints(
-                        self.model, max_delta, only_if=both
-                    )
+                    valid_move = self.predicate(edge_i,edge_j).add_constraints(self.model)
+                    
+                    self.model.AddBoolOr([valid_move,mi.Not(), mj.Not()])
 
     def _build_solution(self, solver):
         visit = super()._build_solution(solver)
