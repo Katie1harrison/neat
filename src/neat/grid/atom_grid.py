@@ -83,18 +83,14 @@ class AtomLocations:
             return [tuple(int(coord) for coord in loc) for loc in locations]
 
         def _as_nested_tuple_list(
-            locations: List[List[List[int]]]
+            locations: List[List[List[int]]],
         ) -> List[List[Tuple[int, int]]]:
             return [_as_tuple_list(ancilla) for ancilla in locations]
 
         return cls(
             data_locations=_as_tuple_list(payload["data_locations"]),
-            x_visit_locations=_as_nested_tuple_list(
-                payload["x_visit_locations"]
-            ),
-            z_visit_locations=_as_nested_tuple_list(
-                payload["z_visit_locations"]
-            ),
+            x_visit_locations=_as_nested_tuple_list(payload["x_visit_locations"]),
+            z_visit_locations=_as_nested_tuple_list(payload["z_visit_locations"]),
             light=[bool(value) for value in payload["light"]],
         )
 
@@ -122,17 +118,13 @@ class AtomVisitationModel(VisitationModel):
         z_checks,
         bound: Bounds,
         predicate: Type[EdgePairPredicate],
-        symmetry_level: int = 1
+        symmetry_level: int = 1,
     ) -> None:
-        super().__init__(
-            x_checks, z_checks, symmetry_level=symmetry_level
-        )
+        super().__init__(x_checks, z_checks, symmetry_level=symmetry_level)
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate
 
-        self._qubit_locs: Optional[
-            List[Tuple[cp_model.IntVar, cp_model.IntVar]]
-        ] = None
+        self._qubit_locs: Optional[List[Tuple[cp_model.IntVar, cp_model.IntVar]]] = None
         self._x_visit_locs: Optional[
             List[List[Tuple[cp_model.IntVar, cp_model.IntVar]]]
         ] = None
@@ -195,8 +187,7 @@ class AtomVisitationModel(VisitationModel):
         ]
 
         self._lights = [
-            self.model.NewBoolVar(f"light_{i}")
-            for i in range(self.depth_limit)
+            self.model.NewBoolVar(f"light_{i}") for i in range(self.depth_limit)
         ]
 
     def _lights_constraints(self):
@@ -234,35 +225,9 @@ class AtomVisitationModel(VisitationModel):
         # Horizontal reflection：（Sx, Sy） - > (-Sx, Sy)
         # Vertical reflection: （Sx, Sy） - > (Sx, -Sy)
         # 90 degree rotation: （Sx, Sy） - > (-Sy, Sx)
-        self.model.Add(
-            double_sum_x >= 0
-        )  # break horizontal reflection
+        self.model.Add(double_sum_x >= 0)  # break horizontal reflection
         self.model.Add(double_sum_y >= 0)  # break vertical reflection
-        self.model.Add(
-            double_sum_y >= double_sum_x
-        )  # break 90 degree rotation
-        # Collect all coordinates
-        x_coords = [loc[0] for loc in self._qubit_locs]
-        y_coords = [loc[1] for loc in self._qubit_locs]
-
-        # Create variables for max and min
-        min_x = self.model.NewIntVar(
-            self.bound.ymin, self.bound.ymax, "min_x"
-        )
-        min_y = self.model.NewIntVar(
-            self.bound.ymin, self.bound.ymax, "min_y"
-        )
-
-        # max_y == max(y_coords), min_y == min(y_coords)
-        self.model.AddMinEquality(min_x, x_coords)
-        self.model.AddMinEquality(min_y, y_coords)
-
-        # Constrain relative to bounds
-        self.model.Add(min_x >= self.bound.xmin + 1)
-        self.model.Add(min_y >= self.bound.ymin + 1)
-
-        self.model.AddMaxEquality(self.bound.xmax - 1, x_coords)
-        self.model.AddMaxEquality(self.bound.ymax - 1, y_coords)
+        self.model.Add(double_sum_y >= double_sum_x)  # break 90 degree rotation
 
     def _lex_grid_breaker(self):
         """
@@ -291,9 +256,7 @@ class AtomVisitationModel(VisitationModel):
                     self.model, self.bound, self._qubit_locs, M, name
                 )
             )
-            add_lex_leq(
-                self.model, flat_loc, v2_g, name=f"lex_{name}"
-            )
+            add_lex_leq(self.model, flat_loc, v2_g, name=f"lex_{name}")
 
     def _link_location_constraints(self) -> None:
         """Link data qubit positions to ancilla visit locations at each time."""
@@ -314,36 +277,22 @@ class AtomVisitationModel(VisitationModel):
                 for orders, visit_locs in families:
                     for a, locs in enumerate(visit_locs):
                         # Bool: iif ancilla a visits qubit q at time t ?
-                        on_t = self.model.NewBoolVar(
-                            f"{a}_on_{q}_t{t}"
-                        )
+                        on_t = self.model.NewBoolVar(f"{a}_on_{q}_t{t}")
                         # Bool: iif applying the gate (a,q) at time t ?
-                        apply_t = self.model.NewBoolVar(
-                            f"apply_{a}_{q}_t{t}"
-                        )
+                        apply_t = self.model.NewBoolVar(f"apply_{a}_{q}_t{t}")
 
                         # on_t <=> ancilla a visits qubit q at time t
                         a_idx = self.bound.encoder_idx(
                             self.model, locs[t][0], locs[t][1]
                         )
-                        self.model.Add(a_idx == q_idx).OnlyEnforceIf(
-                            on_t
-                        )
-                        self.model.Add(a_idx != q_idx).OnlyEnforceIf(
-                            on_t.Not()
-                        )
+                        self.model.Add(a_idx == q_idx).OnlyEnforceIf(on_t)
+                        self.model.Add(a_idx != q_idx).OnlyEnforceIf(on_t.Not())
 
                         # apply_t <=> orders[a][q] == t
                         # (ancilla a applies to qubit q at time t)
-                        apply_t = self.model.NewBoolVar(
-                            f"apply_{a}_{q}_t{t}"
-                        )
-                        self.model.Add(
-                            orders[a][q] == t
-                        ).OnlyEnforceIf(apply_t)
-                        self.model.Add(
-                            orders[a][q] != t
-                        ).OnlyEnforceIf(apply_t.Not())
+                        apply_t = self.model.NewBoolVar(f"apply_{a}_{q}_t{t}")
+                        self.model.Add(orders[a][q] == t).OnlyEnforceIf(apply_t)
+                        self.model.Add(orders[a][q] != t).OnlyEnforceIf(apply_t.Not())
 
                         # Equivalence: apply_t  <=>  (on_t AND light[t])
                         # (on_t ∧ light[t]) => apply_t
@@ -357,9 +306,7 @@ class AtomVisitationModel(VisitationModel):
                         )
                         # apply_t => on_t  and  apply_t => light[t]
                         self.model.AddImplication(apply_t, on_t)
-                        self.model.AddImplication(
-                            apply_t, self._lights[t]
-                        )
+                        self.model.AddImplication(apply_t, self._lights[t])
 
                         # light[t] & ~apply_t => ~on_t
                         # redundant for correctness, but it can help tighten the model
@@ -382,14 +329,10 @@ class AtomVisitationModel(VisitationModel):
         )
         for t in range(self.depth_limit):
             locs = [
-                self.bound.encoder_idx(
-                    self.model, x_locs[t][0], x_locs[t][1]
-                )
+                self.bound.encoder_idx(self.model, x_locs[t][0], x_locs[t][1])
                 for x_locs in self._x_visit_locs
             ] + [
-                self.bound.encoder_idx(
-                    self.model, z_locs[t][0], z_locs[t][1]
-                )
+                self.bound.encoder_idx(self.model, z_locs[t][0], z_locs[t][1])
                 for z_locs in self._z_visit_locs
             ]
             self.model.AddAllDifferent(locs)
@@ -416,12 +359,8 @@ class AtomVisitationModel(VisitationModel):
                 self.model.Add(y0 != y1).OnlyEnforceIf(same_y.Not())
 
                 move_i = self.model.NewBoolVar(f"mov_{locs}_{t}")
-                self.model.AddBoolAnd([same_x, same_y]).OnlyEnforceIf(
-                    move_i.Not()
-                )
-                self.model.AddBoolOr(
-                    [same_x.Not(), same_y.Not()]
-                ).OnlyEnforceIf(move_i)
+                self.model.AddBoolAnd([same_x, same_y]).OnlyEnforceIf(move_i.Not())
+                self.model.AddBoolOr([same_x.Not(), same_y.Not()]).OnlyEnforceIf(move_i)
 
                 moves.append(
                     (
@@ -431,18 +370,10 @@ class AtomVisitationModel(VisitationModel):
                 )
 
             for idx_i, (mi, edge_i) in enumerate(moves):
-                for idx_j, (mj, edge_j) in enumerate(
-                    moves[idx_i + 1 :]
-                ):
-                    both = self.model.NewBoolVar(
-                        f"move_pair_{t}_{idx_i}_{idx_j}"
-                    )
-                    self.model.AddBoolAnd([mi, mj]).OnlyEnforceIf(
-                        both
-                    )
-                    self.model.AddBoolOr(
-                        [mi.Not(), mj.Not()]
-                    ).OnlyEnforceIf(both.Not())
+                for idx_j, (mj, edge_j) in enumerate(moves[idx_i + 1 :]):
+                    both = self.model.NewBoolVar(f"move_pair_{t}_{idx_i}_{idx_j}")
+                    self.model.AddBoolAnd([mi, mj]).OnlyEnforceIf(both)
+                    self.model.AddBoolOr([mi.Not(), mj.Not()]).OnlyEnforceIf(both.Not())
                     self.predicate(edge_i, edge_j).add_constraints(
                         self.model, max_delta, only_if=both
                     )
@@ -451,21 +382,14 @@ class AtomVisitationModel(VisitationModel):
         visit = super()._build_solution(solver)
         locs = AtomLocations(
             data_locations=[
-                (solver.value(loc[0]), solver.value(loc[1]))
-                for loc in self._qubit_locs
+                (solver.value(loc[0]), solver.value(loc[1])) for loc in self._qubit_locs
             ],
             x_visit_locations=[
-                [
-                    (solver.value(loc[0]), solver.value(loc[1]))
-                    for loc in pic
-                ]
+                [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
                 for pic in self._x_visit_locs
             ],
             z_visit_locations=[
-                [
-                    (solver.value(loc[0]), solver.value(loc[1]))
-                    for loc in pic
-                ]
+                [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
                 for pic in self._z_visit_locs
             ],
             light=[solver.value(lit) == 1 for lit in self._lights],

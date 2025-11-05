@@ -13,7 +13,7 @@ if __name__ == "__main__":
     # qecc = hgp_code
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="INFO")
-    qecc = codes.SurfaceCode(3,3)
+    qecc = codes.SurfaceCode(3, 3)
 
     timeout = 3600 * 4  # seconds
     model = AtomVisitationModel(

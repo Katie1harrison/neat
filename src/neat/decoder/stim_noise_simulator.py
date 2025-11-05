@@ -19,6 +19,7 @@ from stim import (  # pylint: disable=E0611
 from neat.decoder.config import DecoderConfig
 from neat.scheduler import CodeLayout, Schedule
 
+
 def _decode_batch(
     syndrome_slice,
     actual_slice,
@@ -266,7 +267,7 @@ class StimSimulator:
             )
 
         logger.debug(
-            "Finished building circuit", 
+            "Finished building circuit",
         )
 
     def _decode(self) -> Tuple[float, float]:
@@ -279,7 +280,7 @@ class StimSimulator:
             sampler = self.circuit.compile_detector_sampler(seed=self.config.seed)
         else:
             sampler = self.circuit.compile_detector_sampler()
-            
+
         syndrome_matrix, actual_observables = sampler.sample(
             shots=self.config.shots, separate_observables=True
         )
@@ -311,18 +312,27 @@ class StimSimulator:
         if num_workers > 1:
             with ProcessPoolExecutor(max_workers=num_workers) as executor:
                 futures = [executor.submit(_decode_batch, *task) for task in tasks]
-                for future in tqdm(futures, desc="Parallel decoding", total=len(futures), disable=self.config.tqdm):
+                for future in tqdm(
+                    futures,
+                    desc="Parallel decoding",
+                    total=len(futures),
+                    disable=self.config.tqdm,
+                ):
                     succ, succ_logical = future.result()
                     successful_decodes_word += succ
                     successful_decodes_logical += succ_logical
         else:
-            for task in tqdm(tasks, desc="Sequential decoding", disable=self.config.tqdm):
+            for task in tqdm(
+                tasks, desc="Sequential decoding", disable=self.config.tqdm
+            ):
                 succ, succ_logical = _decode_batch(*task)
                 successful_decodes_word += succ
                 successful_decodes_logical += succ_logical
 
         wer = (self.config.shots - successful_decodes_word) / self.config.shots
-        ler = ((self.config.shots) * K - successful_decodes_logical) / ((self.config.shots) * K)
+        ler = ((self.config.shots) * K - successful_decodes_logical) / (
+            (self.config.shots) * K
+        )
         logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
         wer_std = sqrt(wer * (1 - wer) / self.config.shots)
         ler_std = sqrt(ler * (1 - ler) / (self.config.shots * K))

@@ -55,9 +55,7 @@ class DirectedLine:
         return self.y_end - self.y_start
 
     @classmethod
-    def from_nodes(
-        cls, start: Tuple[Num, Num], end: Tuple[Num, Num]
-    ) -> "DirectedLine":
+    def from_nodes(cls, start: Tuple[Num, Num], end: Tuple[Num, Num]) -> "DirectedLine":
         """Construct a line from start/end nodes in ``(x, y)`` order."""
 
         return cls(
@@ -156,16 +154,18 @@ class Bounds:
             y >= self.ymin and y <= self.ymax
         )
 
-    def distance(self,
-                model: cp_model.CpModel,
-                point1: Tuple[cp_model.IntVar, cp_model.IntVar],
-                point2: Tuple[cp_model.IntVar, cp_model.IntVar])->cp_model.IntVar:
+    def distance(
+        self,
+        model: cp_model.CpModel,
+        point1: Tuple[cp_model.IntVar, cp_model.IntVar],
+        point2: Tuple[cp_model.IntVar, cp_model.IntVar],
+    ) -> cp_model.IntVar:
         """Return the distance between two points."""
         dx = model.NewIntVar(-self.row_width, self.row_width, "dx")
         dy = model.NewIntVar(-self.col_height, self.col_height, "dy")
         ax = model.NewIntVar(0, self.row_width, "ax")
         ay = model.NewIntVar(0, self.col_height, "ay")
-        dist = model.NewIntVar(0, self.row_width+ self.col_height, "dist")
+        dist = model.NewIntVar(0, self.row_width + self.col_height, "dist")
 
         # build |xi - xj| + |yi - yj| ≤ D
         model.Add(dx == point1[0] - point2[0])
@@ -173,8 +173,9 @@ class Bounds:
         model.AddAbsEquality(ax, dx)
         model.AddAbsEquality(ay, dy)
         model.Add(dist == ax + ay)
-        
+
         return dist
+
 
 @dataclass()
 class EdgeSet:

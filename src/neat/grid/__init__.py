@@ -30,5 +30,5 @@ __all__ = [
     "GridSolution",
     "ModelConfig",
     "AtomVisitationModel",
-    "AtomLocations"
+    "AtomLocations",
 ]

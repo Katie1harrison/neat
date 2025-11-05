@@ -12,13 +12,13 @@ from functools import cached_property
 from typing import List
 
 import numpy as np
-from math import sqrt, ceil
+from math import ceil
 
 # from loguru import logger
 from qldpc.codes import CSSCode
 
 from neat.decoder import DecoderConfig, StimSimulator
-from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing
+from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing, ParallelSameDir
 from neat.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -31,6 +31,7 @@ from neat.scheduler import (
     max_row_column_weight,
     naive_schedule,
 )
+
 
 class AutoAtomCompiler:
     """Utility to generate stabilizer measurement schedules.
@@ -47,12 +48,10 @@ class AutoAtomCompiler:
 
     def __init__(self, code: CSSCode, bound: Bounds = None) -> None:
         self._code = code
-        self._simulator = StimSimulator(
-            self.layout, self.code.get_logical_ops()
-        )
+        self._simulator = StimSimulator(self.layout, self.code.get_logical_ops())
         if bound is None:
-            n = range(self._code.num_checks + self._code.num_qubits)
-            self._bound = Bounds(ceil(n)+1, ceil(n)+1)
+            n = self._code.num_checks + self._code.num_qubits
+            self._bound = Bounds(ceil(n) + 1, ceil(n) + 1)
         else:
             self._bound = bound
 
@@ -90,9 +89,7 @@ class AutoAtomCompiler:
     def z_ancillas(self) -> list[Qubit]:
         """Ancilla indices associated with Z stabilizers."""
 
-        return list(
-            range(self._code.num_checks_x, self._code.num_checks)
-        )
+        return list(range(self._code.num_checks_x, self._code.num_checks))
 
     @cached_property
     def data_qubits(self) -> List[Qubit]:
@@ -109,9 +106,7 @@ class AutoAtomCompiler:
     def qubits(self) -> List[Qubit]:
         """All qubit indices including ancillas and data qubits."""
 
-        return list(
-            range(self._code.num_checks + self._code.num_qubits)
-        )
+        return list(range(self._code.num_checks + self._code.num_qubits))
 
     @cached_property
     def layout(self) -> CodeLayout:
@@ -137,18 +132,12 @@ class AutoAtomCompiler:
                     assert gate.control in self.layout.x_ancillas
 
             for i, ancilla in enumerate(self.layout.x_ancillas):
-                related_qubits = sorted(
-                    schedule.related_qubits(ancilla)
-                )
+                related_qubits = sorted(schedule.related_qubits(ancilla))
                 related_index = [
-                    qubit - self.code.num_checks
-                    for qubit in related_qubits
+                    qubit - self.code.num_checks for qubit in related_qubits
                 ]
 
-                assert all(
-                    self.hx_matrix[i][idx] == 1
-                    for idx in related_index
-                )
+                assert all(self.hx_matrix[i][idx] == 1 for idx in related_index)
                 assert all(
                     self.hx_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -160,17 +149,11 @@ class AutoAtomCompiler:
                     assert gate.target in self.layout.z_ancillas
 
             for i, ancilla in enumerate(self.layout.z_ancillas):
-                related_qubits = sorted(
-                    schedule.related_qubits(ancilla)
-                )
+                related_qubits = sorted(schedule.related_qubits(ancilla))
                 related_index = [
-                    qubit - self.code.num_checks
-                    for qubit in related_qubits
+                    qubit - self.code.num_checks for qubit in related_qubits
                 ]
-                assert all(
-                    self.hz_matrix[i][idx] == 1
-                    for idx in related_index
-                )
+                assert all(self.hz_matrix[i][idx] == 1 for idx in related_index)
                 assert all(
                     self.hz_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -199,12 +182,8 @@ class AutoAtomCompiler:
 
     def compile_color_visit(self) -> VisitationResult:
         """Compile circuits using a bipartite edge-coloring model."""
-        x_orders = ColoringModel(
-            check_matrix=self.hx_matrix
-        ).visitation_orders()
-        z_orders = ColoringModel(
-            check_matrix=self.hz_matrix
-        ).visitation_orders()
+        x_orders = ColoringModel(check_matrix=self.hx_matrix).visitation_orders()
+        z_orders = ColoringModel(check_matrix=self.hz_matrix).visitation_orders()
 
         return VisitationResult(
             x_check_orders=x_orders,
@@ -240,19 +219,18 @@ class AutoAtomCompiler:
 
     def compile_map_with_visit(self, timeout=600, max_attempts=20):
         model = AtomVisitationModel(
-            self.hx_matrix,
-            self.hz_matrix,
-            self._bound,
-            NoStrictCrossing
+            self.hx_matrix, self.hz_matrix, self._bound, ParallelSameDir
         )
-        visit, locs = model.find_min_depth(max_attempts=max_attempts, max_seconds=timeout)
-        
+        visit, locs = model.find_min_depth(
+            max_attempts=max_attempts, max_seconds=timeout
+        )
+
         return visit, locs
 
     def decoder(
         self,
         schedule_info: ScheduleInfo,
-        decoder_config: AtomDecoderConfig | None = None,
+        decoder_config: DecoderConfig | None = None,
     ):
         """
         simulate the schedule with noise using stim,
@@ -260,9 +238,7 @@ class AutoAtomCompiler:
         """
         self.verify_compile(schedule_info=schedule_info)
         if not decoder_config:
-            decoder_config = AtomDecoderConfig()
+            decoder_config = DecoderConfig()
 
         self._simulator.config = decoder_config
-        return self._simulator.simulate(
-            schedule=schedule_info.full_schedule
-        )
+        return self._simulator.simulate(schedule=schedule_info.full_schedule)

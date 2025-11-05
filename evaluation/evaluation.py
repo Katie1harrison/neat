@@ -54,9 +54,7 @@ def main():
     codes_py = args.codes.resolve()
 
     # import the codes.py
-    spec = importlib.util.spec_from_file_location(
-        "qecc_codes", codes_py
-    )
+    spec = importlib.util.spec_from_file_location("qecc_codes", codes_py)
     mod = importlib.util.module_from_spec(spec)
     sys.path.insert(0, str(codes_py.parent))
     spec.loader.exec_module(mod)  # type: ignore
@@ -66,9 +64,7 @@ def main():
     print(reg)
     logger.info(f"success import following codes: {reg}")
     if not reg:
-        sys.exit(
-            "No codes registered. Use @register on your factories."
-        )
+        sys.exit("No codes registered. Use @register on your factories.")
 
     keys = sorted(reg.keys())
     if args.list:
@@ -80,9 +76,7 @@ def main():
     elif args.which:
         # allow either full key or just the last part
         run_keys = [
-            k
-            for k in keys
-            if k == args.which or k.split("/")[-1] == args.which
+            k for k in keys if k == args.which or k.split("/")[-1] == args.which
         ]
         if not run_keys:
             sys.exit(f"No match for {args.which}. Available: {keys}")
