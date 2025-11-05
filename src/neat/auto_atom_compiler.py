@@ -221,9 +221,14 @@ class AutoAtomCompiler:
         model = AtomVisitationModel(
             self.hx_matrix, self.hz_matrix, self._bound, ParallelSameDir
         )
-        return model.find_min_depth(
+        res = model.find_min_depth(
             max_attempts=max_attempts, max_seconds=timeout
         )
+        
+        if res:
+            return self.visit_to_schedule(res[0]), res[1]
+        else:
+            return None
 
     def decoder(
         self,

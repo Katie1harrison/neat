@@ -6,10 +6,11 @@ import json
 from dataclasses import dataclass
 from functools import cached_property
 from itertools import chain, zip_longest
-from typing import Iterable, Iterator, List, Optional, Tuple
+from typing import Iterable, Iterator, List, Optional, Tuple, Union
 
 import numpy as np
 from qiskit import QuantumCircuit
+from pathlib import Path
 
 Qubit = int
 
@@ -296,6 +297,20 @@ class Schedule:
         """Deserialize a schedule from a JSON string."""
 
         return cls.from_dict(json.loads(data))
+    
+    def to_json_file(self, path: Union[str, Path]) -> None:
+        """Write the atom locations to a JSON file."""
+
+        with Path(path).open("w", encoding="utf-8") as handle:
+            json.dump(self.to_dict(), handle, indent=2)
+    
+    @classmethod    
+    def from_json_file(cls, path: Union[str, Path]) -> "Schedule":
+        """Write the atom locations to a JSON file."""
+
+        with Path(path).open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        return cls.from_dict(payload)
 
 
 @dataclass(frozen=True)
@@ -396,6 +411,19 @@ class ScheduleInfo:
         """Deserialize from a JSON string."""
 
         return cls.from_dict(json.loads(data))
+    
+    def to_json_file(self, path: Union[str, Path]) -> None:
+
+        with Path(path).open("w", encoding="utf-8") as handle:
+            json.dump(self.to_dict(), handle, indent=2)
+
+    @classmethod
+    def from_json_file(cls, path: Union[str, Path]) -> "ScheduleInfo":
+        """Load atom locations from a JSON file."""
+
+        with Path(path).open("r", encoding="utf-8") as handle:
+            payload = json.load(handle)
+        return cls.from_dict(payload)
 
 
 def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:

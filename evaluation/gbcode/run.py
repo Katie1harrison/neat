@@ -6,12 +6,16 @@ from datetime import datetime
 
 from neat.grid import Bounds, NoStrictCrossing, ParallelSameDir
 from neat.auto_atom_compiler import AutoAtomCompiler
+from pathlib import Path
 
 logger.remove()
 log_path = f"logs/{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
 logger.add(sink=log_path, level="INFO")
 
 time = 3600
+
+res_folder = Path("RES")
+res_folder.mkdir(parents=True, exist_ok=True)
 for (filename, l) in [("len_5_weight_2.txt", 5), ("len_6_weight_2.txt", 6)]:
     codes = build_css_codes_and_params(filename, l)
     for (code, params) in codes:
@@ -25,7 +29,7 @@ for (filename, l) in [("len_5_weight_2.txt", 5), ("len_6_weight_2.txt", 6)]:
         hardware_res= model.compile_map_with_visit(timeout=time, max_attempts=visit_op.depth+3)
         
         if hardware_res:
-            hardware_res[0].save_json(f"res/gb_[[{params}]]/visit.json")
-            hardware_res[1].save_json(f"res/gb_[[{params}]]/locs.json")
+            hardware_res[0].to_json_file(res_folder/f"gb_[[{params}]]_visit.json")
+            hardware_res[1].to_json_file(res_folder/f"gb_[[{params}]]_locs.json")
         
     
