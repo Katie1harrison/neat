@@ -221,11 +221,9 @@ class AutoAtomCompiler:
         model = AtomVisitationModel(
             self.hx_matrix, self.hz_matrix, self._bound, ParallelSameDir
         )
-        visit, locs = model.find_min_depth(
+        return model.find_min_depth(
             max_attempts=max_attempts, max_seconds=timeout
         )
-
-        return visit, locs
 
     def decoder(
         self,

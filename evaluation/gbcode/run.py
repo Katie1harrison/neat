@@ -1,0 +1,31 @@
+
+from codes import build_css_codes_and_params
+from loguru import logger
+from qldpc import codes
+from datetime import datetime
+
+from neat.grid import Bounds, NoStrictCrossing, ParallelSameDir
+from neat.auto_atom_compiler import AutoAtomCompiler
+
+logger.remove()
+log_path = f"logs/{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
+logger.add(sink=log_path, level="INFO")
+
+time = 3600
+for (filename, l) in [("len_5_weight_2.txt", 5), ("len_6_weight_2.txt", 6)]:
+    codes = build_css_codes_and_params(filename, l)
+    for (code, params) in codes:
+        logger.info(f"[[{params}]] begin")
+        model = AutoAtomCompiler(code, bound=Bounds(l+2,l))
+        
+        visit_op = model.compile_smt_visit(timeout=time)
+        if visit_op:
+            logger.info(f"optimal depth is {visit_op.depth}")
+        
+        hardware_res= model.compile_map_with_visit(timeout=time, max_attempts=visit_op.depth+3)
+        
+        if hardware_res:
+            hardware_res[0].save_json(f"res/gb_[[{params}]]/visit.json")
+            hardware_res[1].save_json(f"res/gb_[[{params}]]/locs.json")
+        
+    

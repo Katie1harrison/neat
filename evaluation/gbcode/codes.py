@@ -1,10 +1,7 @@
-from pathlib import Path
 from qldpc.codes import CSSCode
 import galois
 import numpy as np
 from sympy import Poly, SympifyError, symbols
-
-REGISTRY = {}
 
 
 def parse_polynomial(poly_str, field=2):
@@ -109,11 +106,6 @@ def build_css_codes_and_params(path, L=5, field=2):
 
         code = CSSCode(Hx, Hz)
         n, k, d = code.get_code_params()
-        results.append((a_x, b_x, (n, k, d)))
+        results.append((code, (n, k, d)))
     return results
 
-
-# Example usage:
-codes = build_css_codes_and_params("len_5_weight_2.txt", L=5)
-for a_x, b_x, (n, k, d) in codes:
-    print(f"[[{n}, {k}, {d}]]  from  ({a_x}) , ({b_x})")
