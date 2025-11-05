@@ -82,9 +82,7 @@ def test_grid_edge_smt_copy_value() -> None:
     model.cfg.bounds.dec()
     model.cfg.bounds.dec()
 
-    assert sol.cfg.bounds == Bounds(
-        xmax=3, ymax=3
-    ), "Bounds should not be changed"
+    assert sol.cfg.bounds == Bounds(xmax=3, ymax=3), "Bounds should not be changed"
     assert model.last_solution.cfg.bounds == Bounds(
         xmax=3, ymax=3
     ), "Bounds should not be changed"

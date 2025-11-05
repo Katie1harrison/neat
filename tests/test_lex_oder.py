@@ -100,9 +100,7 @@ def test_linear_exprs_ok():
 
 # 4) Exhaustive enumeration on tiny domains:
 # model solutions == Python lex filter
-@pytest.mark.parametrize(
-    "n,dom", [(2, range(0, 3)), (3, range(0, 2))]
-)
+@pytest.mark.parametrize("n,dom", [(2, range(0, 3)), (3, range(0, 2))])
 def test_enumeration_matches_python(n, dom):
     m = cp_model.CpModel()
     lhs = _new_ints(m, n, min(dom), max(dom), name="l")

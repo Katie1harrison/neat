@@ -8,9 +8,7 @@ def test_schedule_json_roundtrip() -> None:
     layer1 = GateLayer([gate1])
     layer2 = GateLayer([gate2])
     sched = Schedule([layer1, layer2])
-    info = ScheduleInfo(
-        full_schedule=sched, x_schedule=sched, z_schedule=sched
-    )
+    info = ScheduleInfo(full_schedule=sched, x_schedule=sched, z_schedule=sched)
     result = CompilationResult(naive=info, color=info, smt=info)
 
     data = result.to_json()
