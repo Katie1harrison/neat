@@ -56,6 +56,30 @@ class AtomLocations:
     def num_data_qubits(self) -> int:
         """Return the number of data qubits."""
         return len(self.data_locations)
+    
+    def min_bound(self)-> Bounds:
+        xs = [
+            loc[0] for loc in self.data_locations
+        ] + [
+            loc[0] for locs in self.x_visit_locations for loc in locs
+        ] + [
+            loc[0] for locs in self.z_visit_locations for loc in locs
+        ]
+        
+        ys = [
+            loc[1] for loc in self.data_locations
+        ] + [
+            loc[1] for locs in self.x_visit_locations for loc in locs
+        ] + [
+            loc[1] for locs in self.z_visit_locations for loc in locs
+        ]
+
+        return Bounds(
+            xmax= max(xs),
+            xmin= min(xs),
+            ymax= max(ys),
+            ymin= min(ys)
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable representation of the locations."""
