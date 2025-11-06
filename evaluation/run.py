@@ -12,7 +12,7 @@ for code_func in REGISTRY.values():
     code = code_func()
     para = code.get_code_params()
     logger.info(f"{para} begin")
-    res_folder = f"res/{para}"
+    res_folder = Path(f"res/{para}")
     res_folder.mkdir(parents=True, exist_ok=True)
     
     m = AutoAtomCompiler(code=code, bound=Bounds(7,7))
