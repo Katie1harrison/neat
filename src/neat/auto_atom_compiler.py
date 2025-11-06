@@ -204,7 +204,7 @@ class AutoAtomCompiler:
 
         model = VisitationModel(self.hx_matrix, self.hz_matrix)
         smt_result = model.find_min_depth(
-            initial_depth=self.tanner_graph_degree,
+            min_attempts=self.tanner_graph_degree,
             max_attempts=max_attempts,
             max_seconds=timeout,
         )
