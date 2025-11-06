@@ -274,13 +274,13 @@ class VisitationModel:
 
     def find_min_depth(
         self,
-        initial_depth: int = 1,
+        min_attempts: int = 1,
         max_attempts: int = 20,
         max_seconds: int = 300,
     ) -> Optional[VisitationResult]:
         """Search for the minimal depth limit yielding a valid visitation."""
 
-        for depth in range(initial_depth, max_attempts):
+        for depth in range(min_attempts, max_attempts):
             logger.info(f"Attempting T_max = {depth}")
             result = self.solve(depth, max_seconds)
             if result:

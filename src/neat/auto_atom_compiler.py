@@ -217,12 +217,14 @@ class AutoAtomCompiler:
     def visit_to_schedule(self, visit: VisitationResult):
         return convert_schedule(visit=visit, layout=self.layout)
 
-    def compile_map_with_visit(self, timeout=600, max_attempts=20):
+    def compile_map_with_visit(self, timeout=600, max_attempts=20,min_attempts =1):
         model = AtomVisitationModel(
             self.hx_matrix, self.hz_matrix, self._bound, ParallelSameDir
         )
         res = model.find_min_depth(
-            max_attempts=max_attempts, max_seconds=timeout
+            min_attempts=min_attempts,
+            max_attempts=max_attempts, 
+            max_seconds=timeout
         )
         
         if res:
