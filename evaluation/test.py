@@ -9,10 +9,11 @@ logger.remove()
 logger.add(stdout, level="INFO")
 
 code = REGISTRY["SteaneCode"]()
-m = AutoAtomCompiler(code=code, bound=Bounds(8, 8))
+m = AutoAtomCompiler(code=code, bound=Bounds(5,5))
 
-res = m.compile_map_with_visit(timeout=3600)
-print(res, res.depth)
+res = m.compile_map_with_visit(timeout=3600, max_attempts= 10, min_attempts=7)
+print(res)
+
 if res:
-    res[0].save_json("visit.json")
-    res[1].save_json("locations.json")
+    res[0].to_json_file("visit.json")
+    res[1].to_json_file("locations.json")
