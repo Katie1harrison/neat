@@ -17,7 +17,7 @@ for code_func in REGISTRY.values():
     
     m = AutoAtomCompiler(code=code, bound=Bounds(7,7))
 
-    res = m.compile_map_with_visit(timeout=3600, max_attempts= 10)
+    res = m.compile_map_with_visit(timeout=3600*2, max_attempts= 10)
     print(res)
 
     if res:
