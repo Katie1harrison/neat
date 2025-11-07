@@ -139,7 +139,7 @@ class GateLayer:
             gate.to_qc(qc)
         qc.barrier()
 
-    def related_qubits(self, qubit: Qubit) -> list[Qubit]:
+    def related_qubits(self, qubit: Qubit) -> Optional[Qubit | None]:
         """
         return the related qubits if qubit in this layer
         """
@@ -152,7 +152,11 @@ class GateLayer:
         assert (
             len(related) <= 1
         ), f"qubit {qubit} in {self} too much times. now: {related}"
-        return related
+        
+        if len(related) == 0:
+            return None
+        else :
+            return related[0]
 
     # ------------------------------------------------------------------
     # JSON serialization helpers
@@ -424,6 +428,9 @@ class ScheduleInfo:
         with Path(path).open("r", encoding="utf-8") as handle:
             payload = json.load(handle)
         return cls.from_dict(payload)
+    
+    def to_visit(self, layout: CodeLayout) -> VisitationResult:
+        return schedule_to_visit(self, layout)
 
 
 def max_row_column_weight(matrix: np.ndarray) -> Tuple[int, int]:
@@ -540,9 +547,12 @@ class VisitationResult:
     @property
     def num_data_qubit(self):
         return self.x_check_orders.num_data_qubit
+    
+    def to_schedule(self, layout: CodeLayout) -> ScheduleInfo:
+        return visit_to_schedule(visit=self, layout=layout)
 
 
-def convert_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInfo:
+def visit_to_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInfo:
     """
     convert the result VisitationResult
     to ScheduleInfo for code layout
@@ -567,3 +577,45 @@ def convert_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleInf
         x_schedule=schedule_x,
         z_schedule=schedule_z,
     )
+    
+def _recover_check_orders(schedule: Schedule, ancillas: List[Qubit], data_qubits: List[Qubit]) -> VisitOrder:
+    """
+    Inverse of build_time_schedule: recover the visitation order
+    for each ancilla from its scheduled interactions.
+    """
+    check_orders = [[-1 for _ in range(len(data_qubits))] for _ in range(len(ancillas))]
+    for a, ancilla in enumerate(ancillas):
+        for t, layer in enumerate(schedule.layers):
+            qubit = layer.related_qubits(ancilla)
+            if qubit :
+                q = data_qubits.index(qubit)
+                check_orders[a][q] = t
+            else:
+                continue
+    return VisitOrder(check_orders)
+
+def schedule_to_visit(schedule_info: ScheduleInfo, layout: CodeLayout) -> VisitationResult:
+    """
+    Reverse of convert_schedule:
+    Convert a ScheduleInfo object back to a VisitationResult,
+    recovering the visitation orders for X and Z checks.
+    """
+    # Reconstruct X-check visitation order
+    x_check_orders = _recover_check_orders(
+        schedule_info.x_schedule,
+        layout.x_ancillas,
+        layout.data_qubits,
+    )
+
+    # Reconstruct Z-check visitation order
+    z_check_orders = _recover_check_orders(
+        schedule_info.z_schedule,
+        layout.z_ancillas,
+        layout.data_qubits,
+    )
+
+    return VisitationResult(
+        x_check_orders=x_check_orders,
+        z_check_orders=z_check_orders,
+    )
+

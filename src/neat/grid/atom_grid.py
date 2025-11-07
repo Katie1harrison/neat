@@ -24,7 +24,7 @@ from .geometry import (
     Bounds,
     DirectedLine,
 )
-from .predicates import EdgePairPredicate
+from .predicates import EdgePairPredicate, NoStrictCrossing
 from .symmetry import MATS, apply_transform_matrix
 
 
@@ -46,7 +46,22 @@ class AtomLocations:
             == self.stage_num
         )
 
-    # TODO: add verify method to check if finish a schedule
+    def support_visit(self, visit_result: VisitationResult, predicate: Type[EdgePairPredicate]=NoStrictCrossing) -> bool:
+        self.obey_move(predicate=predicate)
+        
+        for tag, check_orders, locations in [
+            ["x", visit_result.x_check_orders, self.x_visit_locations],
+            ["z", visit_result.z_check_orders, self.z_visit_locations],
+        ]:
+            assert check_orders.num_ancilla == len(locations)
+            for a, orders in enumerate(check_orders):
+                for q, t in enumerate(orders):
+                    if t > -1:
+                        assert self.light[t], f"{tag} ancilla {a} visit {q} in {t}, but light close"
+                        assert locations[a][t] == self.data_locations[q], f"{tag} ancilla {a} at {locations[a][t]} visit {q} at {self.data_locations[q]} in {t}, but didn't meet"
+        
+        return True
+    
     @property
     def stage_num(self) -> int:
         """Return the stage num of the visit locations."""
@@ -86,6 +101,39 @@ class AtomLocations:
             ymin= min(ys)
         )
 
+    def moved_atoms(self, t:int)-> Tuple[List[int],List[int]]:
+        if t >= self.stage_num - 1:
+            return [],[]
+        
+        moved_x: List[int] = []
+        moved_z: List[int] = []
+        for locs, records in [
+            [self.x_visit_locations, moved_x],
+            [self.z_visit_locations, moved_z]
+        ]:
+            for ancilla, loc in enumerate(locs):
+                if loc[t] != loc[t+1]:
+                    records.append(ancilla)
+        return moved_x, moved_z
+    
+    def obey_move(self, predicate: Type[EdgePairPredicate] = NoStrictCrossing)-> bool:
+        for t in range(self.stage_num-1):
+            moved_x, moved_z = self.moved_atoms(t)
+            move_edge = [
+                DirectedLine.from_nodes(self.x_visit_locations[ancilla][t],
+                                        self.x_visit_locations[ancilla][t+1])
+                for ancilla in moved_x
+            ] + [
+                DirectedLine.from_nodes(self.z_visit_locations[ancilla][t],
+                                        self.z_visit_locations[ancilla][t+1])
+                for ancilla in moved_z
+            ]
+            
+            for i, ei in enumerate(move_edge):
+                for j, ej in enumerate(move_edge[i:]):
+                    assert predicate(ei,ej).to_bool(), f"move {ei} and move {ej} invalid"
+    
+        return True
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable representation of the locations."""
