@@ -18,7 +18,8 @@ for code_name in ["Hamming_15_7_3", "Tetrahedral_15_1_3", "Carbon_12_2_4", "Gola
     
     m = AutoAtomCompiler(code=code, bound=Bounds(7,7))
 
-    lower_bound = m.compile_smt_visit(timeout=30)
+    lower_bound = m.compile_smt_visit(timeout=30).depth
+    logger.info(f"{code_name} have minimal depth {lower_bound}")
     res = m.compile_map_with_visit(timeout=3600*2, max_attempts= lower_bound+3, min_attempts= lower_bound)
     print(res)
 
