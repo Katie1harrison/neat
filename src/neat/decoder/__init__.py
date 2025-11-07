@@ -1,9 +1,9 @@
 """Stim-based decoder utilities."""
 
-from .config import DecoderConfig
-from .stim_noise_simulator import StimSimulator
+from .config import AtomDecoderConfig
+from .stim_noise_simulator import AtomMemoryStimSimulator
 
 __all__ = [
-    "DecoderConfig",
-    "StimSimulator",
+    "AtomDecoderConfig",
+    "AtomMemoryStimSimulator",
 ]

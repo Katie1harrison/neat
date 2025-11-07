@@ -17,8 +17,8 @@ from math import ceil
 # from loguru import logger
 from qldpc.codes import CSSCode
 
-from neat.decoder import DecoderConfig, StimSimulator
-from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing, ParallelSameDir
+from neat.decoder import AtomDecoderConfig, AtomMemoryStimSimulator
+from neat.grid import AtomVisitationModel, Bounds, NoStrictCrossing, ParallelSameDir, AtomLocations
 from neat.scheduler import (
     CodeLayout,
     ColoringModel,
@@ -27,7 +27,7 @@ from neat.scheduler import (
     ScheduleInfo,
     VisitationModel,
     VisitationResult,
-    convert_schedule,
+    visit_to_schedule,
     max_row_column_weight,
     naive_schedule,
 )
@@ -48,7 +48,7 @@ class AutoAtomCompiler:
 
     def __init__(self, code: CSSCode, bound: Bounds = None) -> None:
         self._code = code
-        self._simulator = StimSimulator(self.layout, self.code.get_logical_ops())
+        self._simulator = AtomMemoryStimSimulator(self.layout, self.code.get_logical_ops())
         if bound is None:
             n = self._code.num_checks + self._code.num_qubits
             self._bound = Bounds(ceil(n) + 1, ceil(n) + 1)
@@ -162,10 +162,13 @@ class AutoAtomCompiler:
 
         return True
 
-    def verify_compile(self, schedule_info: ScheduleInfo):
+    def verify_compile(self, schedule_info: ScheduleInfo, visit_locations: AtomLocations):
         """verify if the schedule info finish this code's check"""
         self._verify_schedule(schedule_info.x_schedule, "X")
         self._verify_schedule(schedule_info.z_schedule, "Z")
+        
+        visit = ScheduleInfo.to_visit(self.layout)
+        visit_locations.support_visit(visit)
 
     # ------------------------------------------------------------------
     # Scheduling strategies
@@ -215,7 +218,7 @@ class AutoAtomCompiler:
         return smt_result
 
     def visit_to_schedule(self, visit: VisitationResult):
-        return convert_schedule(visit=visit, layout=self.layout)
+        return visit_to_schedule(visit=visit, layout=self.layout)
 
     def compile_map_with_visit(self, timeout=600, max_attempts=20,min_attempts =1):
         model = AtomVisitationModel(
@@ -232,18 +235,26 @@ class AutoAtomCompiler:
         else:
             return None
 
-    def decoder(
+    def simulate(
         self,
         schedule_info: ScheduleInfo,
-        decoder_config: DecoderConfig | None = None,
+        atom_visit_locations: AtomLocations,
+        decoder_config: AtomDecoderConfig | None = None,
     ):
         """
         simulate the schedule with noise using stim,
         then decoder to compiler error rate
         """
-        self.verify_compile(schedule_info=schedule_info)
+        self.verify_compile(schedule_info=schedule_info, visit_locations= atom_visit_locations)
         if not decoder_config:
-            decoder_config = DecoderConfig()
+            decoder_config = AtomDecoderConfig()
 
         self._simulator.config = decoder_config
-        return self._simulator.simulate(schedule=schedule_info.full_schedule)
+        self._simulator.update_simulator(schedule=schedule_info.full_schedule, locs=atom_visit_locations)
+        return
+    
+    def decoder(self, shots:int = 1000, decoder_worker: int = 1):
+        assert self._simulator.circuit is not None
+        
+        return self._simulator._decode(shots=shots, decoder_worker= decoder_worker)
+        

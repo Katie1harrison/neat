@@ -3,7 +3,7 @@
 from qldpc import codes
 
 from neat.auto_atom_compiler import AutoAtomCompiler
-from neat.decoder import DecoderConfig, StimNoiseSimulator
+from neat.decoder import AtomDecoderConfig, StimNoiseSimulator
 
 
 def test_simulator_returns_error_rates() -> None:
@@ -16,7 +16,7 @@ def test_simulator_returns_error_rates() -> None:
     simulator = StimNoiseSimulator(
         compiler.layout,
         code.get_logical_ops(),
-        DecoderConfig(shots=10),
+        AtomDecoderConfig(shots=10),
     )
     wer, ler = simulator.simulate(schedule_info.full_schedule)
 

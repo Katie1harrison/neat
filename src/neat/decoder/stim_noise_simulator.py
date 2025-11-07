@@ -2,7 +2,9 @@
 the class of 'StimNoiseSimulator' to build noise stim circuit and decoder it
 """
 
-from typing import Optional, Tuple
+from concurrent.futures import ProcessPoolExecutor
+from math import exp
+from typing import Optional, Tuple, List
 
 from beliefmatching import detector_error_model_to_check_matrices
 from galois import FieldArray
@@ -16,9 +18,11 @@ from stim import (  # pylint: disable=E0611
     target_rec,
 )
 
-from neat.decoder.config import DecoderConfig
-from neat.scheduler import CodeLayout, Schedule
+from neat.decoder.config import AtomDecoderConfig
+from neat.scheduler import CodeLayout, Schedule, Qubit
+from neat.grid import AtomLocations
 
+import tqdm
 
 def _decode_batch(
     syndrome_slice,
@@ -52,14 +56,15 @@ def _decode_batch(
     return successful_decodes, successful_decodes_logical
 
 
-class StimSimulator:
-    """A simulator to simulate stim noisy circuit and decoder"""
+class AtomMemoryStimSimulator:
+    """A simulator to simulate stim noisy circuit and decoder 
+    to protect memory logic state|0>"""
 
     def __init__(
         self,
         layout: CodeLayout,
         logical_ops: FieldArray,
-        config: Optional[DecoderConfig] = None,
+        config: Optional[AtomDecoderConfig] = None,
     ) -> None:
         """Initialize the simulator for a given code layout and logical operators."""
 
@@ -72,7 +77,9 @@ class StimSimulator:
         self.layout: CodeLayout = layout
 
         self.z_operators = self._extract_z_operators(logical_ops)
-        self.config: DecoderConfig = config or DecoderConfig()
+        self.config: AtomDecoderConfig = config or AtomDecoderConfig()
+        self.scheduler: Optional[Schedule] = None
+        self.locs: Optional[AtomLocations] = None
 
         self.circuit: Optional[Circuit] = None
 
@@ -90,44 +97,81 @@ class StimSimulator:
             raise ValueError(f"a wrong operators with shape={len(operators.shape)}")
 
     def _initialize_circuit(self) -> None:
+        """
+        initial the data qubit in |0>
+        """
         self.circuit = Circuit()
-        self.circuit.append("R", self.layout.all_qubits)
+        self.circuit.append("R", self.layout.data_qubits)
         self.circuit.append(
-            "X_ERROR", self.layout.data_qubits, self.config.initial_error
+            "X_ERROR", self.layout.data_qubits, self.config.error_reset
         )
+        # x error for fail to reset the state of data qubits
+        
+        self.circuit.append("R", self.layout.ancillas)
         self.circuit.append("TICK")
 
-    def _build_stabilizer_measurement_circuit(
-        self, schedule: Schedule, circuit: Circuit
+    def _build_syndrome_measurement_circuit(
+        self, circuit: Circuit
     ) -> None:
         """Construct the stabilizer measurement portion of the circuit."""
-
+        
+        def apply_idle(idle_time, idle_qubits):
+            p_x = 0.25 * (1 - exp(-idle_time*1.0 / self.config.t2))
+            p_y = p_x
+            p_z = 0.5 * (1 - exp(-idle_time*1.0 / self.config.t2)) - p_x
+            circuit.append("PAULI_CHANNEL_1", idle_qubits, (p_x, p_y, p_z))
+        
+        def apply_move_error(moved_qubits: List[Qubit], move_time: float):
+            # add transfer error
+            circuit.append("DEPOLARIZE1", moved_qubits, self.config.transfer_error)
+            
+            apply_idle(move_time+2*self.config.time_transfer, self.layout.all_qubits)
+            
+            circuit.append("DEPOLARIZE1", moved_qubits, self.config.transfer_error)
+            
+        
         circuit.append("H", self.layout.x_ancillas)
         circuit.append("TICK")
 
-        for layer in schedule:
-            active_qubits = layer.qubits
+        for t in range(self.locs.stage_num):
+            # apply gate
+            if self.locs.light[t]:
+                layer = self.scheduler[t]
+            
+                active_qubits = layer.qubits
+                idle_qubits = set(self.layout.all_qubits)
+                idle_qubits.difference_update(active_qubits)
 
-            idle_qubits = set(self.layout.all_qubits)
-            idle_qubits.difference_update(active_qubits)
-
-            circuit.append("CX", active_qubits)
-            circuit.append("DEPOLARIZE2", active_qubits, self.config.measure_error)
-
-            if idle_qubits:
-                circuit.append(
-                    "DEPOLARIZE1", sorted(idle_qubits), self.config.measure_error
+                circuit.append("CX", active_qubits)
+                circuit.append("DEPOLARIZE2", active_qubits, self.config.error_2q)
+                
+                apply_idle(self.config.time_2q, self.layout.all_qubits)
+                circuit.append("TICK")
+            
+            # move ancilla qubit
+            moved_x, moved_z = self.locs.moved_atoms(t)
+            moved_ancillas = [
+                self.layout.x_ancillas[a] for a in moved_x
+            ] + [
+                self.layout.z_ancillas[b] for b in moved_z
+            ]
+            if moved_ancillas is []:
+                continue
+            apply_move_error(
+                moved_qubits=moved_ancillas, 
+                time = self.config.move_time(
+                    max([edge.distance() for edge in self.locs.moved_edges(t)])
                 )
-
-            circuit.append("TICK")
+            )
+            
 
         circuit.append("H", self.layout.x_ancillas)
         circuit.append("TICK")
 
-        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
+        circuit.append("X_ERROR", self.layout.ancillas, self.config.error_measure)
         circuit.append("MR", self.layout.ancillas)
 
-        circuit.append("X_ERROR", self.layout.ancillas, self.config.measure_error)
+        circuit.append("X_ERROR", self.layout.ancillas, self.config.error_measure)
 
     def _add_z_detectors(self, circuit: Circuit) -> None:
         """Append only Z detectors to ``circuit``."""
@@ -179,21 +223,19 @@ class StimSimulator:
                     [x_detector_flag, local_index, 0],
                 )
 
-    def _build_repeat_block(self, schedule: Schedule) -> Circuit:
+    def _build_repeat_block(self) -> Circuit:
         repeat_block = Circuit()
         repeat_block.append("TICK")
-        self._build_stabilizer_measurement_circuit(
-            schedule=schedule, circuit=repeat_block
-        )
+        self._build_syndrome_measurement_circuit(circuit=repeat_block)
         repeat_block.append("SHIFT_COORDS", [], [0, 0, 1])
 
         self._add_zx_detectors(circuit=repeat_block)
 
         return repeat_block
 
-    def _add_data_measurements(self, circuit: Circuit, schedule: Schedule):
+    def _add_data_measurements(self, circuit: Circuit):
         # measure all data qubits
-        circuit.append("X_ERROR", self.layout.data_qubits, self.config.measure_error)
+        circuit.append("X_ERROR", self.layout.data_qubits, self.config.error_measure)
         circuit.append("M", self.layout.data_qubits)
 
         detector_shift_list = [
@@ -204,7 +246,7 @@ class StimSimulator:
                 record_targets = [target_rec(detector_shift_list[i])]
 
                 # one stabilizer check - many data qubits
-                relate_data_qubits = schedule.related_qubits(qubit)
+                relate_data_qubits = self.schedule.related_qubits(qubit)
                 for check_qubit in relate_data_qubits:
                     record_targets.append(
                         target_rec(
@@ -222,35 +264,32 @@ class StimSimulator:
                 )
         return detector_shift_list
 
-    def _validate_schedule(self, schedule: Schedule) -> None:
-        for layer in schedule:
+    def _validate_schedule(self) -> None:
+        for i, layer in enumerate(self.schedule):
             for gate in layer:
                 if gate.control in self.layout.x_ancillas:
                     assert gate.target in self.layout.data_qubits
+                    assert self.locs.data_locations[gate.target] == self.locs.x_visit_locations[gate.control][i]
                 elif gate.control in self.layout.data_qubits:
                     assert gate.target in self.layout.z_ancillas
+                    assert self.locs.data_locations[gate.control] == self.locs.x_visit_locations[gate.target][i]
                 else:
                     raise ValueError(
                         f"wrong schedule, a gate {gate} not is x or z correct"
                     )
 
-    def _build_circuit(self, schedule: Schedule) -> None:
-        logger.debug("Building circuit with {} layers", len(schedule))
+    def _build_circuit(self) -> None:
+        logger.debug(f"Building circuit with {len(self.schedule)} layers with {self.config.repeat_time}")
 
         self._initialize_circuit()
-        self._build_stabilizer_measurement_circuit(
-            schedule=schedule, circuit=self.circuit
-        )
+        self._build_syndrome_measurement_circuit(circuit=self.circuit)
 
         self._add_z_detectors(self.circuit)
 
-        repeat_block = self._build_repeat_block(schedule=schedule)
-
+        repeat_block = self._build_repeat_block()
         self.circuit.append(CircuitRepeatBlock(self.config.repeat_time, repeat_block))
 
-        detector_shift_list = self._add_data_measurements(
-            circuit=self.circuit, schedule=schedule
-        )
+        detector_shift_list = self._add_data_measurements(circuit=self.circuit)
 
         for k, z_operator in enumerate(self.z_operators):
             record_targets = []
@@ -270,11 +309,11 @@ class StimSimulator:
             "Finished building circuit",
         )
 
-    def _decode(self) -> Tuple[float, float]:
+    def _decode(self, shots: int = 1000, decoder_worker: int = 1) -> Tuple[float, float, float, float]:
         if not self.circuit:
             raise ValueError("circuit is not be constructed")
 
-        logger.debug("Decoding {} shots", self.config.shots)
+        logger.debug("Decoding {} shots", shots)
 
         if self.config.seed:
             sampler = self.circuit.compile_detector_sampler(seed=self.config.seed)
@@ -282,7 +321,7 @@ class StimSimulator:
             sampler = self.circuit.compile_detector_sampler()
 
         syndrome_matrix, actual_observables = sampler.sample(
-            shots=self.config.shots, separate_observables=True
+            shots=shots, separate_observables=True
         )
 
         model = self.circuit.detector_error_model()
@@ -294,11 +333,11 @@ class StimSimulator:
         successful_decodes_word = 0
         successful_decodes_logical = 0
         K = matrices.observables_matrix.shape[0]
-        num_workers = getattr(self.config, "num_workers", 1)
-        chunk_size = (self.config.shots + num_workers - 1) // num_workers
+        
+        chunk_size = (shots + decoder_worker - 1) // decoder_worker
         tasks = []
-        for start in range(0, self.config.shots, chunk_size):
-            end = min(start + chunk_size, self.config.shots)
+        for start in range(0, shots, chunk_size):
+            end = min(start + chunk_size, shots)
             tasks.append(
                 (
                     syndrome_matrix[start:end],
@@ -309,8 +348,8 @@ class StimSimulator:
                 )
             )
 
-        if num_workers > 1:
-            with ProcessPoolExecutor(max_workers=num_workers) as executor:
+        if decoder_worker > 1:
+            with ProcessPoolExecutor(max_workers=decoder_worker) as executor:
                 futures = [executor.submit(_decode_batch, *task) for task in tasks]
                 for future in tqdm(
                     futures,
@@ -329,20 +368,23 @@ class StimSimulator:
                 successful_decodes_word += succ
                 successful_decodes_logical += succ_logical
 
-        wer = (self.config.shots - successful_decodes_word) / self.config.shots
-        ler = ((self.config.shots) * K - successful_decodes_logical) / (
-            (self.config.shots) * K
+        wer = (shots - successful_decodes_word) / shots
+        ler = ((shots) * K - successful_decodes_logical) / (
+            (shots) * K
         )
         logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
-        wer_std = sqrt(wer * (1 - wer) / self.config.shots)
-        ler_std = sqrt(ler * (1 - ler) / (self.config.shots * K))
+        wer_std = sqrt(wer * (1 - wer) / shots)
+        ler_std = sqrt(ler * (1 - ler) / (shots * K))
 
         return wer, ler, wer_std, ler_std
 
-    def simulate(self, schedule: Schedule):
+    def update_simulator(self, schedule: Schedule, locs: AtomLocations)-> None:
         """simulate the noise stim circuit, and return decoder result"""
-        logger.debug("Simulating schedule with {} layers", len(schedule))
-        self._validate_schedule(schedule)
-        self._build_circuit(schedule)
+        logger.debug("update simulator with {} layers", len(schedule))
+        self.scheduler = schedule
+        self.locs = locs
+        
+        self._validate_schedule()
+        self._build_circuit()
 
-        return self._decode()
+        return

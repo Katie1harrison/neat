@@ -116,18 +116,26 @@ class AtomLocations:
                     records.append(ancilla)
         return moved_x, moved_z
     
+    def moved_edges(self, t: int) ->List[DirectedLine]:
+        if t >= self.stage_num - 1:
+            return []
+
+        moved_x, moved_z = self.moved_atoms(t)
+        move_edge = [
+            DirectedLine.from_nodes(self.x_visit_locations[ancilla][t],
+                                    self.x_visit_locations[ancilla][t+1])
+            for ancilla in moved_x
+        ] + [
+            DirectedLine.from_nodes(self.z_visit_locations[ancilla][t],
+                                    self.z_visit_locations[ancilla][t+1])
+            for ancilla in moved_z
+        ]
+    
+        return move_edge
+    
     def obey_move(self, predicate: Type[EdgePairPredicate] = NoStrictCrossing)-> bool:
         for t in range(self.stage_num-1):
-            moved_x, moved_z = self.moved_atoms(t)
-            move_edge = [
-                DirectedLine.from_nodes(self.x_visit_locations[ancilla][t],
-                                        self.x_visit_locations[ancilla][t+1])
-                for ancilla in moved_x
-            ] + [
-                DirectedLine.from_nodes(self.z_visit_locations[ancilla][t],
-                                        self.z_visit_locations[ancilla][t+1])
-                for ancilla in moved_z
-            ]
+            move_edge = self.moved_edges(t)
             
             for i, ei in enumerate(move_edge):
                 for j, ej in enumerate(move_edge[i:]):

@@ -7,6 +7,7 @@ from __future__ import annotations
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import cached_property
+from math import sqrt
 from typing import List, Tuple, Union
 
 from ortools.sat.python import cp_model
@@ -64,6 +65,12 @@ class DirectedLine:
             y_start=start[1],
             y_end=end[1],
         )
+
+    def distance(self) -> float:
+        if not self.is_int:
+            raise TypeError("unsupported distance func for IntVar coordinates")
+
+        return sqrt(self.dx**2+ self.dy**2)
 
 
 @dataclass()
