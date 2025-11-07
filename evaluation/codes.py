@@ -22,7 +22,7 @@ def register(func):
 
 
 @register
-def SteaneCode() -> CSSCode:
+def SteaneCode_7_1_3() -> CSSCode:
     # Steane Code: [[7，1，3]]
     return codes.SteaneCode()
 
@@ -102,7 +102,7 @@ def Carbon_12_2_4():
     return codes.CSSCode(code_x=Hx, code_z=Hz)
 
 @register
-def Rotated_surface():
+def Rotated_surface_25_1_5():
     # Rotated surface code d 5
     Hx = array(
         [[1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
