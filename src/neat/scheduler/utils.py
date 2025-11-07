@@ -272,7 +272,7 @@ class Schedule:
         for layer in self._layers:
             r = layer.related_qubits(qubit)
             if r:
-                related.extend(r)
+                related.append(r)
 
         assert len(related) == len(set(related))
         return related

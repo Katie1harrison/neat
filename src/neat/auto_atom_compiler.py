@@ -167,7 +167,7 @@ class AutoAtomCompiler:
         self._verify_schedule(schedule_info.x_schedule, "X")
         self._verify_schedule(schedule_info.z_schedule, "Z")
         
-        visit = ScheduleInfo.to_visit(self.layout)
+        visit = schedule_info.to_visit(self.layout)
         visit_locations.support_visit(visit)
 
     # ------------------------------------------------------------------

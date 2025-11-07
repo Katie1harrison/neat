@@ -12,8 +12,8 @@ class AtomDecoderConfig:
     error_prob: float = 0.001
     error_reset: float = None
     error_measure: float = None
-    error_2q: float = 0.997
-    transfer_error: float = 0.999
+    error_2q: float = 1-0.997
+    transfer_error: float = 1-0.999
     time_2q: float = 360*1e-9 #s
     time_transfer: float = 52*1e-6 #s
     grid_distance: float = 15*1e-6 #m
@@ -31,7 +31,7 @@ class AtomDecoderConfig:
         self._check_prob()
 
     def _check_prob(self) -> None:
-        for prob in ["error_prob", "reset_error", "measure_error"]:
+        for prob in ["error_prob", "error_reset", "error_measure"]:
             num = getattr(self, prob)
             assert 0 <= num <= 1
     

@@ -21,8 +21,7 @@ from stim import (  # pylint: disable=E0611
 from neat.decoder.config import AtomDecoderConfig
 from neat.scheduler import CodeLayout, Schedule, Qubit
 from neat.grid import AtomLocations
-
-import tqdm
+from tqdm import tqdm
 
 def _decode_batch(
     syndrome_slice,
@@ -78,7 +77,7 @@ class AtomMemoryStimSimulator:
 
         self.z_operators = self._extract_z_operators(logical_ops)
         self.config: AtomDecoderConfig = config or AtomDecoderConfig()
-        self.scheduler: Optional[Schedule] = None
+        self.schedule: Optional[Schedule] = None
         self.locs: Optional[AtomLocations] = None
 
         self.circuit: Optional[Circuit] = None
@@ -136,7 +135,7 @@ class AtomMemoryStimSimulator:
         for t in range(self.locs.stage_num):
             # apply gate
             if self.locs.light[t]:
-                layer = self.scheduler[t]
+                layer = self.schedule[t]
             
                 active_qubits = layer.qubits
                 idle_qubits = set(self.layout.all_qubits)
@@ -155,11 +154,11 @@ class AtomMemoryStimSimulator:
             ] + [
                 self.layout.z_ancillas[b] for b in moved_z
             ]
-            if moved_ancillas is []:
+            if len(moved_ancillas) == 0:
                 continue
             apply_move_error(
                 moved_qubits=moved_ancillas, 
-                time = self.config.move_time(
+                move_time = self.config.move_time(
                     max([edge.distance() for edge in self.locs.moved_edges(t)])
                 )
             )
@@ -269,10 +268,14 @@ class AtomMemoryStimSimulator:
             for gate in layer:
                 if gate.control in self.layout.x_ancillas:
                     assert gate.target in self.layout.data_qubits
-                    assert self.locs.data_locations[gate.target] == self.locs.x_visit_locations[gate.control][i]
+                    q = self.layout.data_qubits.index(gate.target)
+                    a = self.layout.x_ancillas.index(gate.control)
+                    assert self.locs.data_locations[q] == self.locs.x_visit_locations[a][i]
                 elif gate.control in self.layout.data_qubits:
                     assert gate.target in self.layout.z_ancillas
-                    assert self.locs.data_locations[gate.control] == self.locs.x_visit_locations[gate.target][i]
+                    q = self.layout.data_qubits.index(gate.control)
+                    a = self.layout.z_ancillas.index(gate.target)
+                    assert self.locs.data_locations[q] == self.locs.z_visit_locations[a][i]
                 else:
                     raise ValueError(
                         f"wrong schedule, a gate {gate} not is x or z correct"
@@ -315,10 +318,7 @@ class AtomMemoryStimSimulator:
 
         logger.debug("Decoding {} shots", shots)
 
-        if self.config.seed:
-            sampler = self.circuit.compile_detector_sampler(seed=self.config.seed)
-        else:
-            sampler = self.circuit.compile_detector_sampler()
+        sampler = self.circuit.compile_detector_sampler()
 
         syndrome_matrix, actual_observables = sampler.sample(
             shots=shots, separate_observables=True
@@ -362,7 +362,7 @@ class AtomMemoryStimSimulator:
                     successful_decodes_logical += succ_logical
         else:
             for task in tqdm(
-                tasks, desc="Sequential decoding", disable=self.config.tqdm
+                tasks, desc="Sequential decoding", disable=True
             ):
                 succ, succ_logical = _decode_batch(*task)
                 successful_decodes_word += succ
@@ -381,7 +381,7 @@ class AtomMemoryStimSimulator:
     def update_simulator(self, schedule: Schedule, locs: AtomLocations)-> None:
         """simulate the noise stim circuit, and return decoder result"""
         logger.debug("update simulator with {} layers", len(schedule))
-        self.scheduler = schedule
+        self.schedule = schedule
         self.locs = locs
         
         self._validate_schedule()
