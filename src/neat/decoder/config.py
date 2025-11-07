@@ -1,6 +1,6 @@
 """Configuration utilities for the Stim-based decoder."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from numpy import sqrt
 
 @dataclass()
@@ -15,7 +15,7 @@ class AtomDecoderConfig:
     error_2q: float = 1-0.997
     transfer_error: float = 1-0.999
     time_2q: float = 360*1e-9 #s
-    time_transfer: float = 52*1e-6 #s
+    time_transfer: float = 15*1e-6 #s
     grid_distance: float = 15*1e-6 #m
     move_acceleration: float = 2750 #m/s^2
     t2 = 1.5 #s, Rydberg state relaxation time
@@ -38,3 +38,13 @@ class AtomDecoderConfig:
     def move_time(self, grid_units_dis: int)-> float:
         distance = grid_units_dis * self.grid_distance
         return sqrt(distance/ self.move_acceleration)
+
+    def update(self, **kwargs) -> None:
+        """Easily update one or more configuration parameters."""
+        valid_fields = {f.name for f in fields(self)}
+        for key, value in kwargs.items():
+            if key not in valid_fields:
+                raise AttributeError(f"Unknown config field: '{key}'")
+            setattr(self, key, value)
+        # re-run post-init checks if needed
+        self._check_prob()

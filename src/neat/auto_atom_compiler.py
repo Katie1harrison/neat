@@ -253,6 +253,9 @@ class AutoAtomCompiler:
         self._simulator.update_simulator(schedule=schedule_info.full_schedule, locs=atom_visit_locations)
         return
     
+    def update_simulate_config(self, **kwargs):
+        self._simulator.config.update(**kwargs)
+        
     def decoder(self, shots:int = 1000, decoder_worker: int = 1):
         assert self._simulator.circuit is not None
         
