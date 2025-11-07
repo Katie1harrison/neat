@@ -26,7 +26,7 @@ for res in codes_res:
     for z_ancilla in range(len(locs.x_visit_locations)):
         colors[f"z_{z_ancilla}"] = cmap(z_ancilla % 10 +10)
 
-    for tick in range(locs.depth-1):
+    for tick in range(locs.stage_num-1):
         _, ax = plt.subplots()
         margin = 0.5
         xmin = bound.xmin - margin

@@ -43,15 +43,20 @@ class AtomLocations:
         assert (
             len(self.x_visit_locations[0])
             == len(self.z_visit_locations[0])
-            == self.depth
+            == self.stage_num
         )
 
     # TODO: add verify method to check if finish a schedule
     @property
-    def depth(self) -> int:
-        """Return the depth of the visit locations."""
+    def stage_num(self) -> int:
+        """Return the stage num of the visit locations."""
         return len(self.light)
 
+    @property
+    def depth(self) -> int:
+        """Return the two qubit depth of the visit locations."""
+        return sum(self.light)
+    
     @property
     def num_data_qubits(self) -> int:
         """Return the number of data qubits."""
@@ -80,6 +85,7 @@ class AtomLocations:
             ymax= max(ys),
             ymin= min(ys)
         )
+
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable representation of the locations."""
