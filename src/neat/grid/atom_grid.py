@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from itertools import combinations, product
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Type, Union
 
@@ -46,9 +45,13 @@ class AtomLocations:
             == self.stage_num
         )
 
-    def support_visit(self, visit_result: VisitationResult, predicate: Type[EdgePairPredicate]=NoStrictCrossing) -> bool:
+    def support_visit(
+        self,
+        visit_result: VisitationResult,
+        predicate: Type[EdgePairPredicate] = NoStrictCrossing,
+    ) -> bool:
         self.obey_move(predicate=predicate)
-        
+
         for tag, check_orders, locations in [
             ["x", visit_result.x_check_orders, self.x_visit_locations],
             ["z", visit_result.z_check_orders, self.z_visit_locations],
@@ -57,11 +60,16 @@ class AtomLocations:
             for a, orders in enumerate(check_orders):
                 for q, t in enumerate(orders):
                     if t > -1:
-                        assert self.light[t], f"{tag} ancilla {a} visit {q} in {t}, but light close"
-                        assert locations[a][t] == self.data_locations[q], f"{tag} ancilla {a} at {locations[a][t]} visit {q} at {self.data_locations[q]} in {t}, but didn't meet"
-        
+                        assert self.light[
+                            t
+                        ], f"{tag} ancilla {a} visit {q} in {t}, but light close"
+                        assert (
+                            locations[a][t] == self.data_locations[q]
+                        ), f"{tag} ancilla {a} at {locations[a][t]} "
+                        f"visit {q} at {self.data_locations[q]} in {t}, but didn't meet"
+
         return True
-    
+
     @property
     def stage_num(self) -> int:
         """Return the stage num of the visit locations."""
@@ -71,76 +79,73 @@ class AtomLocations:
     def depth(self) -> int:
         """Return the two qubit depth of the visit locations."""
         return sum(self.light)
-    
+
     @property
     def num_data_qubits(self) -> int:
         """Return the number of data qubits."""
         return len(self.data_locations)
-    
-    def min_bound(self)-> Bounds:
-        xs = [
-            loc[0] for loc in self.data_locations
-        ] + [
-            loc[0] for locs in self.x_visit_locations for loc in locs
-        ] + [
-            loc[0] for locs in self.z_visit_locations for loc in locs
-        ]
-        
-        ys = [
-            loc[1] for loc in self.data_locations
-        ] + [
-            loc[1] for locs in self.x_visit_locations for loc in locs
-        ] + [
-            loc[1] for locs in self.z_visit_locations for loc in locs
-        ]
 
-        return Bounds(
-            xmax= max(xs),
-            xmin= min(xs),
-            ymax= max(ys),
-            ymin= min(ys)
+    def min_bound(self) -> Bounds:
+        xs = (
+            [loc[0] for loc in self.data_locations]
+            + [loc[0] for locs in self.x_visit_locations for loc in locs]
+            + [loc[0] for locs in self.z_visit_locations for loc in locs]
         )
 
-    def moved_atoms(self, t:int)-> Tuple[List[int],List[int]]:
+        ys = (
+            [loc[1] for loc in self.data_locations]
+            + [loc[1] for locs in self.x_visit_locations for loc in locs]
+            + [loc[1] for locs in self.z_visit_locations for loc in locs]
+        )
+
+        return Bounds(xmax=max(xs), xmin=min(xs), ymax=max(ys), ymin=min(ys))
+
+    def moved_atoms(self, t: int) -> Tuple[List[int], List[int]]:
         if t >= self.stage_num - 1:
-            return [],[]
-        
+            return [], []
+
         moved_x: List[int] = []
         moved_z: List[int] = []
         for locs, records in [
             [self.x_visit_locations, moved_x],
-            [self.z_visit_locations, moved_z]
+            [self.z_visit_locations, moved_z],
         ]:
             for ancilla, loc in enumerate(locs):
-                if loc[t] != loc[t+1]:
+                if loc[t] != loc[t + 1]:
                     records.append(ancilla)
         return moved_x, moved_z
-    
-    def moved_edges(self, t: int) ->List[DirectedLine]:
+
+    def moved_edges(self, t: int) -> List[DirectedLine]:
         if t >= self.stage_num - 1:
             return []
 
         moved_x, moved_z = self.moved_atoms(t)
         move_edge = [
-            DirectedLine.from_nodes(self.x_visit_locations[ancilla][t],
-                                    self.x_visit_locations[ancilla][t+1])
+            DirectedLine.from_nodes(
+                self.x_visit_locations[ancilla][t],
+                self.x_visit_locations[ancilla][t + 1],
+            )
             for ancilla in moved_x
         ] + [
-            DirectedLine.from_nodes(self.z_visit_locations[ancilla][t],
-                                    self.z_visit_locations[ancilla][t+1])
+            DirectedLine.from_nodes(
+                self.z_visit_locations[ancilla][t],
+                self.z_visit_locations[ancilla][t + 1],
+            )
             for ancilla in moved_z
         ]
-    
+
         return move_edge
-    
-    def obey_move(self, predicate: Type[EdgePairPredicate] = NoStrictCrossing)-> bool:
-        for t in range(self.stage_num-1):
+
+    def obey_move(self, predicate: Type[EdgePairPredicate] = NoStrictCrossing) -> bool:
+        for t in range(self.stage_num - 1):
             move_edge = self.moved_edges(t)
-            
+
             for i, ei in enumerate(move_edge):
                 for j, ej in enumerate(move_edge[i:]):
-                    assert predicate(ei,ej).to_bool(), f"move {ei} and move {ej} invalid"
-    
+                    assert predicate(
+                        ei, ej
+                    ).to_bool(), f"move {ei} and move {ej} invalid"
+
         return True
 
     def to_dict(self) -> Dict[str, Any]:
@@ -242,7 +247,7 @@ class AtomVisitationModel(VisitationModel):
             for q in range(self.num_data_qubits)
         ]
         self._qubit_locs_index = [
-            self.bound.encoder_idx(self.model, x,y) for (x,y) in self._qubit_locs
+            self.bound.encoder_idx(self.model, x, y) for (x, y) in self._qubit_locs
         ]
 
         self._x_visit_locs = [
@@ -260,9 +265,8 @@ class AtomVisitationModel(VisitationModel):
             for x_ancilla in range(len(self._x_checks))
         ]
         self._x_visit_locs_index = [
-            [
-                self.bound.encoder_idx(self.model, x,y) for (x,y) in ancilla_locs
-            ] for ancilla_locs in self._x_visit_locs
+            [self.bound.encoder_idx(self.model, x, y) for (x, y) in ancilla_locs]
+            for ancilla_locs in self._x_visit_locs
         ]
 
         self._z_visit_locs = [
@@ -280,9 +284,8 @@ class AtomVisitationModel(VisitationModel):
             for z_ancilla in range(len(self._z_checks))
         ]
         self._z_visit_locs_index = [
-            [
-                self.bound.encoder_idx(self.model,x,y) for (x,y) in ancilla_locs
-            ] for ancilla_locs in self._z_visit_locs
+            [self.bound.encoder_idx(self.model, x, y) for (x, y) in ancilla_locs]
+            for ancilla_locs in self._z_visit_locs
         ]
 
         self._lights = [
@@ -416,9 +419,7 @@ class AtomVisitationModel(VisitationModel):
     def _add_locations_constraints(self) -> None:
         """Ensure each data qubit occupies a unique coordinate."""
 
-        self.model.AddAllDifferent(
-            self._qubit_locs_index
-        )
+        self.model.AddAllDifferent(self._qubit_locs_index)
         for t in range(self.depth_limit):
             locs = [
                 self._x_visit_locs_index[ancilla][t]
@@ -443,18 +444,25 @@ class AtomVisitationModel(VisitationModel):
                 for ancilla, locs_idx in enumerate(idx_block):
                     mv = self.model.NewBoolVar(f"mov_{label}_{ancilla}_{t}")
                     self.model.Add(locs_idx[t] != locs_idx[t + 1]).OnlyEnforceIf(mv)
-                    self.model.Add(locs_idx[t] == locs_idx[t + 1]).OnlyEnforceIf(mv.Not())
-                    moves.append((
-                        mv,
-                        DirectedLine.from_nodes(loc_block[ancilla][t], loc_block[ancilla][t + 1]),
-                    ))
-
+                    self.model.Add(locs_idx[t] == locs_idx[t + 1]).OnlyEnforceIf(
+                        mv.Not()
+                    )
+                    moves.append(
+                        (
+                            mv,
+                            DirectedLine.from_nodes(
+                                loc_block[ancilla][t], loc_block[ancilla][t + 1]
+                            ),
+                        )
+                    )
 
             for idx_i, (mi, edge_i) in enumerate(moves):
                 for idx_j, (mj, edge_j) in enumerate(moves[idx_i + 1 :]):
-                    valid_move = self.predicate(edge_i,edge_j).add_constraints(self.model)
-                    
-                    self.model.AddBoolOr([valid_move,mi.Not(), mj.Not()])
+                    valid_move = self.predicate(edge_i, edge_j).add_constraints(
+                        self.model
+                    )
+
+                    self.model.AddBoolOr([valid_move, mi.Not(), mj.Not()])
 
     def _build_solution(self, solver):
         visit = super()._build_solution(solver)

@@ -3,6 +3,7 @@
 from dataclasses import dataclass, fields
 from numpy import sqrt
 
+
 @dataclass()
 class AtomDecoderConfig:
     """Runtime parameters for :class:`StimNoiseSimulator`."""
@@ -12,13 +13,13 @@ class AtomDecoderConfig:
     error_prob: float = 0.001
     error_reset: float = None
     error_measure: float = None
-    error_2q: float = 1-0.997
-    transfer_error: float = 1-0.999
-    time_2q: float = 360*1e-9 #s
-    time_transfer: float = 15*1e-6 #s
-    grid_distance: float = 15*1e-6 #m
-    move_acceleration: float = 2750 #m/s^2
-    t2 = 1.5 #s, Rydberg state relaxation time
+    error_2q: float = 1 - 0.997
+    transfer_error: float = 1 - 0.999
+    time_2q: float = 360 * 1e-9  # s
+    time_transfer: float = 15 * 1e-6  # s
+    grid_distance: float = 15 * 1e-6  # m
+    move_acceleration: float = 2750  # m/s^2
+    t2 = 1.5  # s, Rydberg state relaxation time
 
     def __post_init__(self) -> None:
         if self.error_reset is None:
@@ -34,10 +35,10 @@ class AtomDecoderConfig:
         for prob in ["error_prob", "error_reset", "error_measure"]:
             num = getattr(self, prob)
             assert 0 <= num <= 1
-    
-    def move_time(self, grid_units_dis: int)-> float:
+
+    def move_time(self, grid_units_dis: int) -> float:
         distance = grid_units_dis * self.grid_distance
-        return sqrt(distance/ self.move_acceleration)
+        return sqrt(distance / self.move_acceleration)
 
     def update(self, **kwargs) -> None:
         """Easily update one or more configuration parameters."""

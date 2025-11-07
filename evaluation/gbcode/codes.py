@@ -108,4 +108,3 @@ def build_css_codes_and_params(path, L=5, field=2):
         n, k, d = code.get_code_params()
         results.append((code, (n, k, d)))
     return results
-

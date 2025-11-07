@@ -23,6 +23,7 @@ from neat.scheduler import CodeLayout, Schedule, Qubit
 from neat.grid import AtomLocations
 from tqdm import tqdm
 
+
 def _decode_batch(
     syndrome_slice,
     actual_slice,
@@ -56,7 +57,7 @@ def _decode_batch(
 
 
 class AtomMemoryStimSimulator:
-    """A simulator to simulate stim noisy circuit and decoder 
+    """A simulator to simulate stim noisy circuit and decoder
     to protect memory logic state|0>"""
 
     def __init__(
@@ -101,34 +102,31 @@ class AtomMemoryStimSimulator:
         """
         self.circuit = Circuit()
         self.circuit.append("R", self.layout.data_qubits)
-        self.circuit.append(
-            "X_ERROR", self.layout.data_qubits, self.config.error_reset
-        )
+        self.circuit.append("X_ERROR", self.layout.data_qubits, self.config.error_reset)
         # x error for fail to reset the state of data qubits
-        
+
         self.circuit.append("R", self.layout.ancillas)
         self.circuit.append("TICK")
 
-    def _build_syndrome_measurement_circuit(
-        self, circuit: Circuit
-    ) -> None:
+    def _build_syndrome_measurement_circuit(self, circuit: Circuit) -> None:
         """Construct the stabilizer measurement portion of the circuit."""
-        
+
         def apply_idle(idle_time, idle_qubits):
-            p_x = 0.25 * (1 - exp(-idle_time*1.0 / self.config.t2))
+            p_x = 0.25 * (1 - exp(-idle_time * 1.0 / self.config.t2))
             p_y = p_x
-            p_z = 0.5 * (1 - exp(-idle_time*1.0 / self.config.t2)) - p_x
+            p_z = 0.5 * (1 - exp(-idle_time * 1.0 / self.config.t2)) - p_x
             circuit.append("PAULI_CHANNEL_1", idle_qubits, (p_x, p_y, p_z))
-        
+
         def apply_move_error(moved_qubits: List[Qubit], move_time: float):
             # add transfer error
             circuit.append("DEPOLARIZE1", moved_qubits, self.config.transfer_error)
-            
-            apply_idle(move_time+2*self.config.time_transfer, self.layout.all_qubits)
-            
+
+            apply_idle(
+                move_time + 2 * self.config.time_transfer, self.layout.all_qubits
+            )
+
             circuit.append("DEPOLARIZE1", moved_qubits, self.config.transfer_error)
-            
-        
+
         circuit.append("H", self.layout.x_ancillas)
         circuit.append("TICK")
 
@@ -136,33 +134,30 @@ class AtomMemoryStimSimulator:
             # apply gate
             if self.locs.light[t]:
                 layer = self.schedule[t]
-            
+
                 active_qubits = layer.qubits
                 idle_qubits = set(self.layout.all_qubits)
                 idle_qubits.difference_update(active_qubits)
 
                 circuit.append("CX", active_qubits)
                 circuit.append("DEPOLARIZE2", active_qubits, self.config.error_2q)
-                
+
                 apply_idle(self.config.time_2q, self.layout.all_qubits)
                 circuit.append("TICK")
-            
+
             # move ancilla qubit
             moved_x, moved_z = self.locs.moved_atoms(t)
-            moved_ancillas = [
-                self.layout.x_ancillas[a] for a in moved_x
-            ] + [
+            moved_ancillas = [self.layout.x_ancillas[a] for a in moved_x] + [
                 self.layout.z_ancillas[b] for b in moved_z
             ]
             if len(moved_ancillas) == 0:
                 continue
             apply_move_error(
-                moved_qubits=moved_ancillas, 
-                move_time = self.config.move_time(
+                moved_qubits=moved_ancillas,
+                move_time=self.config.move_time(
                     max([edge.distance() for edge in self.locs.moved_edges(t)])
-                )
+                ),
             )
-            
 
         circuit.append("H", self.layout.x_ancillas)
         circuit.append("TICK")
@@ -270,19 +265,26 @@ class AtomMemoryStimSimulator:
                     assert gate.target in self.layout.data_qubits
                     q = self.layout.data_qubits.index(gate.target)
                     a = self.layout.x_ancillas.index(gate.control)
-                    assert self.locs.data_locations[q] == self.locs.x_visit_locations[a][i]
+                    assert (
+                        self.locs.data_locations[q] == self.locs.x_visit_locations[a][i]
+                    )
                 elif gate.control in self.layout.data_qubits:
                     assert gate.target in self.layout.z_ancillas
                     q = self.layout.data_qubits.index(gate.control)
                     a = self.layout.z_ancillas.index(gate.target)
-                    assert self.locs.data_locations[q] == self.locs.z_visit_locations[a][i]
+                    assert (
+                        self.locs.data_locations[q] == self.locs.z_visit_locations[a][i]
+                    )
                 else:
                     raise ValueError(
                         f"wrong schedule, a gate {gate} not is x or z correct"
                     )
 
     def _build_circuit(self) -> None:
-        logger.debug(f"Building circuit with {len(self.schedule)} layers with {self.config.repeat_time}")
+        logger.debug(
+            f"Building circuit with {len(self.schedule)}"
+            f"layers with {self.config.repeat_time}"
+        )
 
         self._initialize_circuit()
         self._build_syndrome_measurement_circuit(circuit=self.circuit)
@@ -312,7 +314,9 @@ class AtomMemoryStimSimulator:
             "Finished building circuit",
         )
 
-    def _decode(self, shots: int = 1000, decoder_worker: int = 1) -> Tuple[float, float, float, float]:
+    def _decode(
+        self, shots: int = 1000, decoder_worker: int = 1
+    ) -> Tuple[float, float, float, float]:
         if not self.circuit:
             raise ValueError("circuit is not be constructed")
 
@@ -333,7 +337,7 @@ class AtomMemoryStimSimulator:
         successful_decodes_word = 0
         successful_decodes_logical = 0
         K = matrices.observables_matrix.shape[0]
-        
+
         chunk_size = (shots + decoder_worker - 1) // decoder_worker
         tasks = []
         for start in range(0, shots, chunk_size):
@@ -361,29 +365,25 @@ class AtomMemoryStimSimulator:
                     successful_decodes_word += succ
                     successful_decodes_logical += succ_logical
         else:
-            for task in tqdm(
-                tasks, desc="Sequential decoding", disable=True
-            ):
+            for task in tqdm(tasks, desc="Sequential decoding", disable=True):
                 succ, succ_logical = _decode_batch(*task)
                 successful_decodes_word += succ
                 successful_decodes_logical += succ_logical
 
         wer = (shots - successful_decodes_word) / shots
-        ler = ((shots) * K - successful_decodes_logical) / (
-            (shots) * K
-        )
+        ler = ((shots) * K - successful_decodes_logical) / ((shots) * K)
         logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
         wer_std = sqrt(wer * (1 - wer) / shots)
         ler_std = sqrt(ler * (1 - ler) / (shots * K))
 
         return wer, ler, wer_std, ler_std
 
-    def update_simulator(self, schedule: Schedule, locs: AtomLocations)-> None:
+    def update_simulator(self, schedule: Schedule, locs: AtomLocations) -> None:
         """simulate the noise stim circuit, and return decoder result"""
         logger.debug("update simulator with {} layers", len(schedule))
         self.schedule = schedule
         self.locs = locs
-        
+
         self._validate_schedule()
         self._build_circuit()
 

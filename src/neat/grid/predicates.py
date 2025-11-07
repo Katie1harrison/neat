@@ -43,7 +43,7 @@ class ParallelSameDir(EdgePairPredicate):
         self,
         model: cp_model.CpModel,
     ) -> cp_model.IntVar:
-        
+
         # parallel ⇔ (dx equal AND dy equal)
         parallel = model.NewBoolVar("parallel")
 
@@ -63,7 +63,6 @@ class ParallelSameDir(EdgePairPredicate):
         model.AddMultiplicationEquality(parallel, [eq_dx, eq_dy])
 
         return parallel
-            
 
     def to_bool(self) -> bool:
         return (self.edge1.dx, self.edge1.dy) == (self.edge2.dx, self.edge2.dy)
@@ -77,59 +76,66 @@ class NoStrictCrossing(EdgePairPredicate):
         model: cp_model.CpModel,
     ) -> cp_model.IntVar:
         x0, x0_, y0, y0_ = (
-            self.edge1.x_start, self.edge1.x_end,
-            self.edge1.y_start, self.edge1.y_end,
+            self.edge1.x_start,
+            self.edge1.x_end,
+            self.edge1.y_start,
+            self.edge1.y_end,
         )
         x1, x1_, y1, y1_ = (
-            self.edge2.x_start, self.edge2.x_end,
-            self.edge2.y_start, self.edge2.y_end,
+            self.edge2.x_start,
+            self.edge2.x_end,
+            self.edge2.y_start,
+            self.edge2.y_end,
         )
 
         def check_dimension(a, a_, b, b_):
             """
-            Directly encode: relationship between (a,b) must match relationship between (a_,b_)
+            Directly encode: relationship between (a,b)
+            must match relationship between (a_,b_)
             Using a more compact encoding with fewer intermediate variables.
             """
             valid = model.NewBoolVar("")
-            
+
             # Approach: Use implications directly without storing all comparisons
             # valid is true iff one of these holds:
             # 1. a == b AND a_ == b_
-            # 2. a < b AND a_ < b_  
+            # 2. a < b AND a_ < b_
             # 3. a > b AND a_ > b_
-            
+
             # Create only the boolean variables we actually need
             case_eq = model.NewBoolVar("")
             case_lt = model.NewBoolVar("")
             case_gt = model.NewBoolVar("")
-            
+
             # Case 1: both equal
             model.Add(a == b).OnlyEnforceIf(case_eq)
             model.Add(a_ == b_).OnlyEnforceIf(case_eq)
             model.AddBoolOr([a != b, a_ != b_]).OnlyEnforceIf(case_eq.Not())
-            
+
             # Case 2: both less than
             model.Add(a < b).OnlyEnforceIf(case_lt)
             model.Add(a_ < b_).OnlyEnforceIf(case_lt)
             model.AddBoolOr([a >= b, a_ >= b_]).OnlyEnforceIf(case_lt.Not())
-            
+
             # Case 3: both greater than
             model.Add(a > b).OnlyEnforceIf(case_gt)
             model.Add(a_ > b_).OnlyEnforceIf(case_gt)
             model.AddBoolOr([a <= b, a_ <= b_]).OnlyEnforceIf(case_gt.Not())
-            
+
             # valid iff at least one case holds
             model.AddBoolOr([case_eq, case_lt, case_gt]).OnlyEnforceIf(valid)
-            model.AddBoolAnd([case_eq.Not(), case_lt.Not(), case_gt.Not()]).OnlyEnforceIf(valid.Not())
-            
+            model.AddBoolAnd(
+                [case_eq.Not(), case_lt.Not(), case_gt.Not()]
+            ).OnlyEnforceIf(valid.Not())
+
             return valid
 
         x_valid = check_dimension(x0, x0_, x1, x1_)
         y_valid = check_dimension(y0, y0_, y1, y1_)
-        
+
         overall_valid = model.NewBoolVar("constraint_satisfied")
         model.AddMultiplicationEquality(overall_valid, [x_valid, y_valid])
-        
+
         return overall_valid
 
     def to_bool(self) -> bool:

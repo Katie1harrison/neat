@@ -152,10 +152,10 @@ class GateLayer:
         assert (
             len(related) <= 1
         ), f"qubit {qubit} in {self} too much times. now: {related}"
-        
+
         if len(related) == 0:
             return None
-        else :
+        else:
             return related[0]
 
     # ------------------------------------------------------------------
@@ -301,14 +301,14 @@ class Schedule:
         """Deserialize a schedule from a JSON string."""
 
         return cls.from_dict(json.loads(data))
-    
+
     def to_json_file(self, path: Union[str, Path]) -> None:
         """Write the atom locations to a JSON file."""
 
         with Path(path).open("w", encoding="utf-8") as handle:
             json.dump(self.to_dict(), handle, indent=2)
-    
-    @classmethod    
+
+    @classmethod
     def from_json_file(cls, path: Union[str, Path]) -> "Schedule":
         """Write the atom locations to a JSON file."""
 
@@ -415,7 +415,7 @@ class ScheduleInfo:
         """Deserialize from a JSON string."""
 
         return cls.from_dict(json.loads(data))
-    
+
     def to_json_file(self, path: Union[str, Path]) -> None:
 
         with Path(path).open("w", encoding="utf-8") as handle:
@@ -428,7 +428,7 @@ class ScheduleInfo:
         with Path(path).open("r", encoding="utf-8") as handle:
             payload = json.load(handle)
         return cls.from_dict(payload)
-    
+
     def to_visit(self, layout: CodeLayout) -> VisitationResult:
         return schedule_to_visit(self, layout)
 
@@ -547,7 +547,7 @@ class VisitationResult:
     @property
     def num_data_qubit(self):
         return self.x_check_orders.num_data_qubit
-    
+
     def to_schedule(self, layout: CodeLayout) -> ScheduleInfo:
         return visit_to_schedule(visit=self, layout=layout)
 
@@ -577,8 +577,11 @@ def visit_to_schedule(visit: VisitationResult, layout: CodeLayout) -> ScheduleIn
         x_schedule=schedule_x,
         z_schedule=schedule_z,
     )
-    
-def _recover_check_orders(schedule: Schedule, ancillas: List[Qubit], data_qubits: List[Qubit]) -> VisitOrder:
+
+
+def _recover_check_orders(
+    schedule: Schedule, ancillas: List[Qubit], data_qubits: List[Qubit]
+) -> VisitOrder:
     """
     Inverse of build_time_schedule: recover the visitation order
     for each ancilla from its scheduled interactions.
@@ -587,14 +590,17 @@ def _recover_check_orders(schedule: Schedule, ancillas: List[Qubit], data_qubits
     for a, ancilla in enumerate(ancillas):
         for t, layer in enumerate(schedule.layers):
             qubit = layer.related_qubits(ancilla)
-            if qubit :
+            if qubit:
                 q = data_qubits.index(qubit)
                 check_orders[a][q] = t
             else:
                 continue
     return VisitOrder(check_orders)
 
-def schedule_to_visit(schedule_info: ScheduleInfo, layout: CodeLayout) -> VisitationResult:
+
+def schedule_to_visit(
+    schedule_info: ScheduleInfo, layout: CodeLayout
+) -> VisitationResult:
     """
     Reverse of convert_schedule:
     Convert a ScheduleInfo object back to a VisitationResult,
@@ -618,4 +624,3 @@ def schedule_to_visit(schedule_info: ScheduleInfo, layout: CodeLayout) -> Visita
         x_check_orders=x_check_orders,
         z_check_orders=z_check_orders,
     )
-

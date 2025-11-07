@@ -70,7 +70,7 @@ class DirectedLine:
         if not self.is_int:
             raise TypeError("unsupported distance func for IntVar coordinates")
 
-        return sqrt(self.dx**2+ self.dy**2)
+        return sqrt(self.dx**2 + self.dy**2)
 
 
 @dataclass()
