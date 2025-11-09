@@ -56,7 +56,9 @@ class DirectedLine:
         return self.y_end - self.y_start
 
     @classmethod
-    def from_nodes(cls, start: Tuple[Num, Num], end: Tuple[Num, Num]) -> "DirectedLine":
+    def from_nodes(
+        cls, start: Tuple[Num, Num], end: Tuple[Num, Num]
+    ) -> "DirectedLine":
         """Construct a line from start/end nodes in ``(x, y)`` order."""
 
         return cls(
@@ -68,7 +70,9 @@ class DirectedLine:
 
     def distance(self) -> float:
         if not self.is_int:
-            raise TypeError("unsupported distance func for IntVar coordinates")
+            raise TypeError(
+                "unsupported distance func for IntVar coordinates"
+            )
 
         return sqrt(self.dx**2 + self.dy**2)
 
@@ -172,7 +176,9 @@ class Bounds:
         dy = model.NewIntVar(-self.col_height, self.col_height, "dy")
         ax = model.NewIntVar(0, self.row_width, "ax")
         ay = model.NewIntVar(0, self.col_height, "ay")
-        dist = model.NewIntVar(0, self.row_width + self.col_height, "dist")
+        dist = model.NewIntVar(
+            0, self.row_width + self.col_height, "dist"
+        )
 
         # build |xi - xj| + |yi - yj| ≤ D
         model.Add(dx == point1[0] - point2[0])

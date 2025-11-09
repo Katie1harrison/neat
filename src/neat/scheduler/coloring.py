@@ -19,7 +19,9 @@ class ColoringModel:
         check_matrix: np.ndarray,
     ) -> None:
         self.check_matrix: np.array = check_matrix
-        self.num_ancilla, self.num_data_qubit = self.check_matrix.shape
+        self.num_ancilla, self.num_data_qubit = (
+            self.check_matrix.shape
+        )
 
         self.ancillas = list(range(self.num_ancilla))
         self.data_qubits = list(
@@ -30,7 +32,9 @@ class ColoringModel:
         )
 
         self._graph: nx.Graph = self._build_graph()
-        self._coloring: Dict[tuple[Qubit, Qubit], int] = self._color_graph(self._graph)
+        self._coloring: Dict[tuple[Qubit, Qubit], int] = (
+            self._color_graph(self._graph)
+        )
 
     def _build_graph(self) -> nx.Graph:
         graph: nx.Graph = nx.Graph()
@@ -43,7 +47,9 @@ class ColoringModel:
         for a_idx in range(self.num_ancilla):
             for q_idx in range(self.num_data_qubit):
                 if self.check_matrix[a_idx][q_idx] == 1:
-                    graph.add_edge(self.ancillas[a_idx], self.data_qubits[q_idx])
+                    graph.add_edge(
+                        self.ancillas[a_idx], self.data_qubits[q_idx]
+                    )
         return graph
 
     @staticmethod
@@ -66,9 +72,13 @@ class ColoringModel:
         color = 0
         while uncolored:
             subgraph = graph.edge_subgraph(uncolored)
-            matching = nx.max_weight_matching(subgraph, maxcardinality=True)
+            matching = nx.max_weight_matching(
+                subgraph, maxcardinality=True
+            )
             if not matching:
-                raise RuntimeError("Failed to find matching for remaining edges")
+                raise RuntimeError(
+                    "Failed to find matching for remaining edges"
+                )
             for edge in matching:
                 norm = normalize(edge)
                 coloring[norm] = color
@@ -76,7 +86,9 @@ class ColoringModel:
             color += 1
 
         if color > max_degree:
-            raise RuntimeError("Edge coloring exceeded maximum degree")
+            raise RuntimeError(
+                "Edge coloring exceeded maximum degree"
+            )
 
         return coloring
 
@@ -84,13 +96,16 @@ class ColoringModel:
         """Return visitation orders derived from the edge coloring."""
 
         orders = [
-            [-1 for _ in range(self.num_data_qubit)] for _ in range(self.num_ancilla)
+            [-1 for _ in range(self.num_data_qubit)]
+            for _ in range(self.num_ancilla)
         ]
         for ancilla_idx, ancilla in enumerate(self.ancillas):
             for data_idx, data in enumerate(self.data_qubits):
                 if self.check_matrix[ancilla_idx][data_idx] == 0:
                     continue
-                orders[ancilla_idx][data_idx] = self._coloring[(ancilla, data)]
+                orders[ancilla_idx][data_idx] = self._coloring[
+                    (ancilla, data)
+                ]
         return orders
 
     def visualize(self) -> None:
@@ -98,17 +113,23 @@ class ColoringModel:
         if not self._coloring:
             raise ValueError("Call solve() before visualize()")
         left_nodes = {
-            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 0
+            n
+            for n, d in self._graph.nodes(data=True)
+            if d.get("bipartite") == 0
         }
         right_nodes = {
-            n for n, d in self._graph.nodes(data=True) if d.get("bipartite") == 1
+            n
+            for n, d in self._graph.nodes(data=True)
+            if d.get("bipartite") == 1
         }
         pos: Dict[Qubit, tuple[int, int]] = {}
         for idx, node in enumerate(left_nodes):
             pos[node] = (idx, 5)
         for idx, node in enumerate(right_nodes):
             pos[node] = (idx, 0)
-        edge_colors = [self._coloring[edge] for edge in self._graph.edges()]
+        edge_colors = [
+            self._coloring[edge] for edge in self._graph.edges()
+        ]
         nx.draw(
             self._graph,
             pos,

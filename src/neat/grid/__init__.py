@@ -1,6 +1,6 @@
 """Utilities for reasoning about directed edges on a grid."""
 
-from .atom_grid import AtomVisitationModel, AtomLocations
+from .atom_grid import AtomLocations, AtomVisitationModel
 from .geometry import (
     Bounds,
     DirectedEdge,

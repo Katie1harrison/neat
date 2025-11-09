@@ -1,6 +1,6 @@
-from qldpc.codes import CSSCode
 import galois
 import numpy as np
+from qldpc.codes import CSSCode
 from sympy import Poly, SympifyError, symbols
 
 
@@ -22,7 +22,9 @@ def parse_polynomial(poly_str, field=2):
             poly_str, x, domain="ZZ"
         )  # Parse the polynomial with integer coefficients
     except SympifyError as e:
-        raise ValueError(f"Invalid polynomial string: {poly_str}") from e
+        raise ValueError(
+            f"Invalid polynomial string: {poly_str}"
+        ) from e
 
     coeff_dict = poly.as_dict()
 
@@ -36,9 +38,13 @@ def parse_polynomial(poly_str, field=2):
     for exp_tuple, coeff in coeff_dict.items():
         # For univariate polynomials, exp_tuple is a single-element tuple
         if len(exp_tuple) != 1:
-            raise ValueError("Only univariate polynomials are supported.")
+            raise ValueError(
+                "Only univariate polynomials are supported."
+            )
         exp = exp_tuple[0]
-        coeffs[exp] = coeff % field  # Ensure coefficients are within the field
+        coeffs[exp] = (
+            coeff % field
+        )  # Ensure coefficients are within the field
 
     return coeffs
 
@@ -65,12 +71,17 @@ def create_circulant_matrix_from_string(poly_str, L=5, field=2):
     # print(f"P(x) = {a}")
 
     # Reverse coefficients to start from the constant term
-    a_coeffs_full = a.coeffs[::-1]  # Now from constant term to highest degree
+    a_coeffs_full = a.coeffs[
+        ::-1
+    ]  # Now from constant term to highest degree
 
     # If the number of coefficients is less than L, pad with zeros
     if len(a_coeffs_full) < L:
         a_coeffs_full = np.concatenate(
-            (a_coeffs_full, np.zeros(L - len(a_coeffs_full), dtype=int))
+            (
+                a_coeffs_full,
+                np.zeros(L - len(a_coeffs_full), dtype=int),
+            )
         )
     else:
         a_coeffs_full = a_coeffs_full[:L]
@@ -80,7 +91,9 @@ def create_circulant_matrix_from_string(poly_str, L=5, field=2):
 
     A = GF.Zeros((L, L))
     for i in range(L):
-        A[i] = np.roll(first_row, i)  # Circularly shift right by i positions
+        A[i] = np.roll(
+            first_row, i
+        )  # Circularly shift right by i positions
 
     return A
 

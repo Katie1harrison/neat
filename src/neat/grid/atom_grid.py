@@ -53,8 +53,16 @@ class AtomLocations:
         self.obey_move(predicate=predicate)
 
         for tag, check_orders, locations in [
-            ["x", visit_result.x_check_orders, self.x_visit_locations],
-            ["z", visit_result.z_check_orders, self.z_visit_locations],
+            [
+                "x",
+                visit_result.x_check_orders,
+                self.x_visit_locations,
+            ],
+            [
+                "z",
+                visit_result.z_check_orders,
+                self.z_visit_locations,
+            ],
         ]:
             assert check_orders.num_ancilla == len(locations)
             for a, orders in enumerate(check_orders):
@@ -88,17 +96,35 @@ class AtomLocations:
     def min_bound(self) -> Bounds:
         xs = (
             [loc[0] for loc in self.data_locations]
-            + [loc[0] for locs in self.x_visit_locations for loc in locs]
-            + [loc[0] for locs in self.z_visit_locations for loc in locs]
+            + [
+                loc[0]
+                for locs in self.x_visit_locations
+                for loc in locs
+            ]
+            + [
+                loc[0]
+                for locs in self.z_visit_locations
+                for loc in locs
+            ]
         )
 
         ys = (
             [loc[1] for loc in self.data_locations]
-            + [loc[1] for locs in self.x_visit_locations for loc in locs]
-            + [loc[1] for locs in self.z_visit_locations for loc in locs]
+            + [
+                loc[1]
+                for locs in self.x_visit_locations
+                for loc in locs
+            ]
+            + [
+                loc[1]
+                for locs in self.z_visit_locations
+                for loc in locs
+            ]
         )
 
-        return Bounds(xmax=max(xs), xmin=min(xs), ymax=max(ys), ymin=min(ys))
+        return Bounds(
+            xmax=max(xs), xmin=min(xs), ymax=max(ys), ymin=min(ys)
+        )
 
     def moved_atoms(self, t: int) -> Tuple[List[int], List[int]]:
         if t >= self.stage_num - 1:
@@ -136,7 +162,9 @@ class AtomLocations:
 
         return move_edge
 
-    def obey_move(self, predicate: Type[EdgePairPredicate] = NoStrictCrossing) -> bool:
+    def obey_move(
+        self, predicate: Type[EdgePairPredicate] = NoStrictCrossing
+    ) -> bool:
         for t in range(self.stage_num - 1):
             move_edge = self.moved_edges(t)
 
@@ -152,7 +180,9 @@ class AtomLocations:
         """Return a JSON-serialisable representation of the locations."""
 
         return {
-            "data_locations": [list(loc) for loc in self.data_locations],
+            "data_locations": [
+                list(loc) for loc in self.data_locations
+            ],
             "x_visit_locations": [
                 [list(loc) for loc in ancilla_visits]
                 for ancilla_visits in self.x_visit_locations
@@ -171,7 +201,10 @@ class AtomLocations:
         def _as_tuple_list(
             locations: List[List[int]],
         ) -> List[Tuple[int, int]]:
-            return [tuple(int(coord) for coord in loc) for loc in locations]
+            return [
+                tuple(int(coord) for coord in loc)
+                for loc in locations
+            ]
 
         def _as_nested_tuple_list(
             locations: List[List[List[int]]],
@@ -180,8 +213,12 @@ class AtomLocations:
 
         return cls(
             data_locations=_as_tuple_list(payload["data_locations"]),
-            x_visit_locations=_as_nested_tuple_list(payload["x_visit_locations"]),
-            z_visit_locations=_as_nested_tuple_list(payload["z_visit_locations"]),
+            x_visit_locations=_as_nested_tuple_list(
+                payload["x_visit_locations"]
+            ),
+            z_visit_locations=_as_nested_tuple_list(
+                payload["z_visit_locations"]
+            ),
             light=[bool(value) for value in payload["light"]],
         )
 
@@ -192,7 +229,9 @@ class AtomLocations:
             json.dump(self.to_dict(), handle, indent=2)
 
     @classmethod
-    def from_json_file(cls, path: Union[str, Path]) -> "AtomLocations":
+    def from_json_file(
+        cls, path: Union[str, Path]
+    ) -> "AtomLocations":
         """Load atom locations from a JSON file."""
 
         with Path(path).open("r", encoding="utf-8") as handle:
@@ -211,11 +250,15 @@ class AtomVisitationModel(VisitationModel):
         predicate: Type[EdgePairPredicate],
         symmetry_level: int = 1,
     ) -> None:
-        super().__init__(x_checks, z_checks, symmetry_level=symmetry_level)
+        super().__init__(
+            x_checks, z_checks, symmetry_level=symmetry_level
+        )
         self.bound: Bounds = bound
         self.predicate: Type[EdgePairPredicate] = predicate
 
-        self._qubit_locs: Optional[List[Tuple[cp_model.IntVar, cp_model.IntVar]]] = None
+        self._qubit_locs: Optional[
+            List[Tuple[cp_model.IntVar, cp_model.IntVar]]
+        ] = None
         self._x_visit_locs: Optional[
             List[List[Tuple[cp_model.IntVar, cp_model.IntVar]]]
         ] = None
@@ -247,7 +290,8 @@ class AtomVisitationModel(VisitationModel):
             for q in range(self.num_data_qubits)
         ]
         self._qubit_locs_index = [
-            self.bound.encoder_idx(self.model, x, y) for (x, y) in self._qubit_locs
+            self.bound.encoder_idx(self.model, x, y)
+            for (x, y) in self._qubit_locs
         ]
 
         self._x_visit_locs = [
@@ -265,7 +309,10 @@ class AtomVisitationModel(VisitationModel):
             for x_ancilla in range(len(self._x_checks))
         ]
         self._x_visit_locs_index = [
-            [self.bound.encoder_idx(self.model, x, y) for (x, y) in ancilla_locs]
+            [
+                self.bound.encoder_idx(self.model, x, y)
+                for (x, y) in ancilla_locs
+            ]
             for ancilla_locs in self._x_visit_locs
         ]
 
@@ -284,12 +331,16 @@ class AtomVisitationModel(VisitationModel):
             for z_ancilla in range(len(self._z_checks))
         ]
         self._z_visit_locs_index = [
-            [self.bound.encoder_idx(self.model, x, y) for (x, y) in ancilla_locs]
+            [
+                self.bound.encoder_idx(self.model, x, y)
+                for (x, y) in ancilla_locs
+            ]
             for ancilla_locs in self._z_visit_locs
         ]
 
         self._lights = [
-            self.model.NewBoolVar(f"light_{i}") for i in range(self.depth_limit)
+            self.model.NewBoolVar(f"light_{i}")
+            for i in range(self.depth_limit)
         ]
 
     def _lights_constraints(self):
@@ -327,9 +378,13 @@ class AtomVisitationModel(VisitationModel):
         # Horizontal reflection：（Sx, Sy） - > (-Sx, Sy)
         # Vertical reflection: （Sx, Sy） - > (Sx, -Sy)
         # 90 degree rotation: （Sx, Sy） - > (-Sy, Sx)
-        self.model.Add(double_sum_x >= 0)  # break horizontal reflection
+        self.model.Add(
+            double_sum_x >= 0
+        )  # break horizontal reflection
         self.model.Add(double_sum_y >= 0)  # break vertical reflection
-        self.model.Add(double_sum_y >= double_sum_x)  # break 90 degree rotation
+        self.model.Add(
+            double_sum_y >= double_sum_x
+        )  # break 90 degree rotation
 
     def _lex_grid_breaker(self):
         """
@@ -358,7 +413,9 @@ class AtomVisitationModel(VisitationModel):
                     self.model, self.bound, self._qubit_locs, M, name
                 )
             )
-            add_lex_leq(self.model, flat_loc, v2_g, name=f"lex_{name}")
+            add_lex_leq(
+                self.model, flat_loc, v2_g, name=f"lex_{name}"
+            )
 
     def _link_location_constraints(self) -> None:
         """Link data qubit positions to ancilla visit locations at each time."""
@@ -375,22 +432,38 @@ class AtomVisitationModel(VisitationModel):
                 # and the control light is active,
                 # and the schedule records this time.
                 for orders, visit_locs_idx in families:
-                    for a, ancilla_locs_idx in enumerate(visit_locs_idx):
+                    for a, ancilla_locs_idx in enumerate(
+                        visit_locs_idx
+                    ):
                         # Bool: iif ancilla a visits qubit q at time t ?
-                        on_t = self.model.NewBoolVar(f"{a}_on_{q}_t{t}")
+                        on_t = self.model.NewBoolVar(
+                            f"{a}_on_{q}_t{t}"
+                        )
                         # Bool: iif applying the gate (a,q) at time t ?
-                        apply_t = self.model.NewBoolVar(f"apply_{a}_{q}_t{t}")
+                        apply_t = self.model.NewBoolVar(
+                            f"apply_{a}_{q}_t{t}"
+                        )
 
                         # on_t <=> ancilla a visits qubit q at time t
                         a_idx = ancilla_locs_idx[t]
-                        self.model.Add(a_idx == q_idx).OnlyEnforceIf(on_t)
-                        self.model.Add(a_idx != q_idx).OnlyEnforceIf(on_t.Not())
+                        self.model.Add(a_idx == q_idx).OnlyEnforceIf(
+                            on_t
+                        )
+                        self.model.Add(a_idx != q_idx).OnlyEnforceIf(
+                            on_t.Not()
+                        )
 
                         # apply_t <=> orders[a][q] == t
                         # (ancilla a applies to qubit q at time t)
-                        apply_t = self.model.NewBoolVar(f"apply_{a}_{q}_t{t}")
-                        self.model.Add(orders[a][q] == t).OnlyEnforceIf(apply_t)
-                        self.model.Add(orders[a][q] != t).OnlyEnforceIf(apply_t.Not())
+                        apply_t = self.model.NewBoolVar(
+                            f"apply_{a}_{q}_t{t}"
+                        )
+                        self.model.Add(
+                            orders[a][q] == t
+                        ).OnlyEnforceIf(apply_t)
+                        self.model.Add(
+                            orders[a][q] != t
+                        ).OnlyEnforceIf(apply_t.Not())
 
                         # Equivalence: apply_t  <=>  (on_t AND light[t])
                         # (on_t ∧ light[t]) => apply_t
@@ -404,7 +477,9 @@ class AtomVisitationModel(VisitationModel):
                         )
                         # apply_t => on_t  and  apply_t => light[t]
                         self.model.AddImplication(apply_t, on_t)
-                        self.model.AddImplication(apply_t, self._lights[t])
+                        self.model.AddImplication(
+                            apply_t, self._lights[t]
+                        )
 
                         # light[t] & ~apply_t => ~on_t
                         # redundant for correctness, but it can help tighten the model
@@ -442,40 +517,56 @@ class AtomVisitationModel(VisitationModel):
                 ("Z", self._z_visit_locs_index, self._z_visit_locs),
             ):
                 for ancilla, locs_idx in enumerate(idx_block):
-                    mv = self.model.NewBoolVar(f"mov_{label}_{ancilla}_{t}")
-                    self.model.Add(locs_idx[t] != locs_idx[t + 1]).OnlyEnforceIf(mv)
-                    self.model.Add(locs_idx[t] == locs_idx[t + 1]).OnlyEnforceIf(
-                        mv.Not()
+                    mv = self.model.NewBoolVar(
+                        f"mov_{label}_{ancilla}_{t}"
                     )
+                    self.model.Add(
+                        locs_idx[t] != locs_idx[t + 1]
+                    ).OnlyEnforceIf(mv)
+                    self.model.Add(
+                        locs_idx[t] == locs_idx[t + 1]
+                    ).OnlyEnforceIf(mv.Not())
                     moves.append(
                         (
                             mv,
                             DirectedLine.from_nodes(
-                                loc_block[ancilla][t], loc_block[ancilla][t + 1]
+                                loc_block[ancilla][t],
+                                loc_block[ancilla][t + 1],
                             ),
                         )
                     )
 
             for idx_i, (mi, edge_i) in enumerate(moves):
-                for idx_j, (mj, edge_j) in enumerate(moves[idx_i + 1 :]):
-                    valid_move = self.predicate(edge_i, edge_j).add_constraints(
-                        self.model
-                    )
+                for idx_j, (mj, edge_j) in enumerate(
+                    moves[idx_i + 1 :]
+                ):
+                    valid_move = self.predicate(
+                        edge_i, edge_j
+                    ).add_constraints(self.model)
 
-                    self.model.AddBoolOr([valid_move, mi.Not(), mj.Not()])
+                    self.model.AddBoolOr(
+                        [valid_move, mi.Not(), mj.Not()]
+                    )
 
     def _build_solution(self, solver):
         visit = super()._build_solution(solver)
         locs = AtomLocations(
             data_locations=[
-                (solver.value(loc[0]), solver.value(loc[1])) for loc in self._qubit_locs
+                (solver.value(loc[0]), solver.value(loc[1]))
+                for loc in self._qubit_locs
             ],
             x_visit_locations=[
-                [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
+                [
+                    (solver.value(loc[0]), solver.value(loc[1]))
+                    for loc in pic
+                ]
                 for pic in self._x_visit_locs
             ],
             z_visit_locations=[
-                [(solver.value(loc[0]), solver.value(loc[1])) for loc in pic]
+                [
+                    (solver.value(loc[0]), solver.value(loc[1]))
+                    for loc in pic
+                ]
                 for pic in self._z_visit_locs
             ],
             light=[solver.value(lit) == 1 for lit in self._lights],

@@ -1,11 +1,10 @@
-import matplotlib.pyplot as plt
+from pathlib import Path
 
+import matplotlib.pyplot as plt
 from matplotlib import cm
 from matplotlib.patches import FancyArrowPatch
 
 from neat.grid import AtomLocations
-
-from pathlib import Path
 
 res_folder = Path("res")
 codes_res = [p for p in res_folder.iterdir() if p.is_dir()]
@@ -36,7 +35,9 @@ for res in codes_res:
         for i, loc in enumerate(locs.data_locations):
             x, y = loc[0], loc[1]
             ax.scatter(x, y, color="black", zorder=3)
-            ax.text(x, y, str(i), color="black", ha="right", va="bottom")
+            ax.text(
+                x, y, str(i), color="black", ha="right", va="bottom"
+            )
 
         moving = []
         for x_ancilla in range(len(locs.x_visit_locations)):
@@ -78,7 +79,15 @@ for res in codes_res:
             ax.add_patch(arrow)
             mid_x = (u[0] + v[0]) / 2
             mid_y = (u[1] + v[1]) / 2
-            ax.text(mid_x, mid_y, q, color=colors[q], fontsize=8, ha="center", va="top")
+            ax.text(
+                mid_x,
+                mid_y,
+                q,
+                color=colors[q],
+                fontsize=8,
+                ha="center",
+                va="top",
+            )
 
         ax.set_title(
             f"Ancilla Movements at Tick {tick}:({locs.light[tick]}) "

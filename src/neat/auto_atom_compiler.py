@@ -9,20 +9,20 @@ that can be compared or verified.
 from __future__ import annotations
 
 from functools import cached_property
+from math import ceil
 from typing import List
 
 import numpy as np
-from math import ceil
 
 # from loguru import logger
 from qldpc.codes import CSSCode
 
 from neat.decoder import AtomDecoderConfig, AtomMemoryStimSimulator
 from neat.grid import (
+    AtomLocations,
     AtomVisitationModel,
     Bounds,
     ParallelSameDir,
-    AtomLocations,
 )
 from neat.scheduler import (
     CodeLayout,
@@ -32,9 +32,9 @@ from neat.scheduler import (
     ScheduleInfo,
     VisitationModel,
     VisitationResult,
-    visit_to_schedule,
     max_row_column_weight,
     naive_schedule,
+    visit_to_schedule,
 )
 
 
@@ -96,7 +96,9 @@ class AutoAtomCompiler:
     def z_ancillas(self) -> list[Qubit]:
         """Ancilla indices associated with Z stabilizers."""
 
-        return list(range(self._code.num_checks_x, self._code.num_checks))
+        return list(
+            range(self._code.num_checks_x, self._code.num_checks)
+        )
 
     @cached_property
     def data_qubits(self) -> List[Qubit]:
@@ -113,7 +115,9 @@ class AutoAtomCompiler:
     def qubits(self) -> List[Qubit]:
         """All qubit indices including ancillas and data qubits."""
 
-        return list(range(self._code.num_checks + self._code.num_qubits))
+        return list(
+            range(self._code.num_checks + self._code.num_qubits)
+        )
 
     @cached_property
     def layout(self) -> CodeLayout:
@@ -139,12 +143,18 @@ class AutoAtomCompiler:
                     assert gate.control in self.layout.x_ancillas
 
             for i, ancilla in enumerate(self.layout.x_ancillas):
-                related_qubits = sorted(schedule.related_qubits(ancilla))
+                related_qubits = sorted(
+                    schedule.related_qubits(ancilla)
+                )
                 related_index = [
-                    qubit - self.code.num_checks for qubit in related_qubits
+                    qubit - self.code.num_checks
+                    for qubit in related_qubits
                 ]
 
-                assert all(self.hx_matrix[i][idx] == 1 for idx in related_index)
+                assert all(
+                    self.hx_matrix[i][idx] == 1
+                    for idx in related_index
+                )
                 assert all(
                     self.hx_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -156,11 +166,17 @@ class AutoAtomCompiler:
                     assert gate.target in self.layout.z_ancillas
 
             for i, ancilla in enumerate(self.layout.z_ancillas):
-                related_qubits = sorted(schedule.related_qubits(ancilla))
+                related_qubits = sorted(
+                    schedule.related_qubits(ancilla)
+                )
                 related_index = [
-                    qubit - self.code.num_checks for qubit in related_qubits
+                    qubit - self.code.num_checks
+                    for qubit in related_qubits
                 ]
-                assert all(self.hz_matrix[i][idx] == 1 for idx in related_index)
+                assert all(
+                    self.hz_matrix[i][idx] == 1
+                    for idx in related_index
+                )
                 assert all(
                     self.hz_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -170,7 +186,9 @@ class AutoAtomCompiler:
         return True
 
     def verify_compile(
-        self, schedule_info: ScheduleInfo, visit_locations: AtomLocations
+        self,
+        schedule_info: ScheduleInfo,
+        visit_locations: AtomLocations,
     ):
         """verify if the schedule info finish this code's check"""
         self._verify_schedule(schedule_info.x_schedule, "X")
@@ -194,8 +212,12 @@ class AutoAtomCompiler:
 
     def compile_color_visit(self) -> VisitationResult:
         """Compile circuits using a bipartite edge-coloring model."""
-        x_orders = ColoringModel(check_matrix=self.hx_matrix).visitation_orders()
-        z_orders = ColoringModel(check_matrix=self.hz_matrix).visitation_orders()
+        x_orders = ColoringModel(
+            check_matrix=self.hx_matrix
+        ).visitation_orders()
+        z_orders = ColoringModel(
+            check_matrix=self.hz_matrix
+        ).visitation_orders()
 
         return VisitationResult(
             x_check_orders=x_orders,
@@ -229,12 +251,19 @@ class AutoAtomCompiler:
     def visit_to_schedule(self, visit: VisitationResult):
         return visit_to_schedule(visit=visit, layout=self.layout)
 
-    def compile_map_with_visit(self, timeout=600, max_attempts=20, min_attempts=1):
+    def compile_map_with_visit(
+        self, timeout=600, max_attempts=20, min_attempts=1
+    ):
         model = AtomVisitationModel(
-            self.hx_matrix, self.hz_matrix, self._bound, ParallelSameDir
+            self.hx_matrix,
+            self.hz_matrix,
+            self._bound,
+            ParallelSameDir,
         )
         res = model.find_min_depth(
-            min_attempts=min_attempts, max_attempts=max_attempts, max_seconds=timeout
+            min_attempts=min_attempts,
+            max_attempts=max_attempts,
+            max_seconds=timeout,
         )
 
         if res:
@@ -253,14 +282,16 @@ class AutoAtomCompiler:
         then decoder to compiler error rate
         """
         self.verify_compile(
-            schedule_info=schedule_info, visit_locations=atom_visit_locations
+            schedule_info=schedule_info,
+            visit_locations=atom_visit_locations,
         )
         if not decoder_config:
             decoder_config = AtomDecoderConfig()
 
         self._simulator.config = decoder_config
         self._simulator.update_simulator(
-            schedule=schedule_info.full_schedule, locs=atom_visit_locations
+            schedule=schedule_info.full_schedule,
+            locs=atom_visit_locations,
         )
         return
 
@@ -270,4 +301,6 @@ class AutoAtomCompiler:
     def decoder(self, shots: int = 1000, decoder_worker: int = 1):
         assert self._simulator.circuit is not None
 
-        return self._simulator._decode(shots=shots, decoder_worker=decoder_worker)
+        return self._simulator._decode(
+            shots=shots, decoder_worker=decoder_worker
+        )

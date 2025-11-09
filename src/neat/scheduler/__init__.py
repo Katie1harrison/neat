@@ -15,8 +15,8 @@ from .utils import (
     ScheduleInfo,
     VisitOrder,
     build_time_schedule,
-    visit_to_schedule,
     max_row_column_weight,
+    visit_to_schedule,
 )
 from .visitation import (
     VisitationModel,

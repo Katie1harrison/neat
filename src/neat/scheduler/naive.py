@@ -26,7 +26,9 @@ def _create_visit(ops: Dict[int, List[int]]) -> VisitOrder:
 
     num_data = max(q for qubits in ops.values() for q in qubits) + 1
     num_ancillas = max(ops.keys()) + 1
-    visitation = [[-1 for _ in range(num_data)] for _ in range(num_ancillas)]
+    visitation = [
+        [-1 for _ in range(num_data)] for _ in range(num_ancillas)
+    ]
 
     layer_idx = 0
 

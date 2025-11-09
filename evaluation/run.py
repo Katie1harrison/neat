@@ -1,9 +1,11 @@
-from codes import REGISTRY
-from neat.auto_atom_compiler import AutoAtomCompiler
-from neat.grid import Bounds
-from loguru import logger
 from pathlib import Path
 from sys import stdout
+
+from codes import REGISTRY
+from loguru import logger
+
+from neat.auto_atom_compiler import AutoAtomCompiler
+from neat.grid import Bounds
 
 logger.remove()
 logger.add(stdout, level="INFO")
@@ -26,7 +28,9 @@ for code_name in [
     lower_bound = m.compile_smt_visit(timeout=30).depth
     logger.info(f"{code_name} have minimal depth {lower_bound}")
     res = m.compile_map_with_visit(
-        timeout=3600 * 2, max_attempts=lower_bound + 3, min_attempts=lower_bound
+        timeout=3600 * 2,
+        max_attempts=lower_bound + 3,
+        min_attempts=lower_bound,
     )
     print(res)
 

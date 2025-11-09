@@ -1,10 +1,11 @@
+from datetime import datetime
+from pathlib import Path
+
 from codes import build_css_codes_and_params
 from loguru import logger
-from datetime import datetime
 
-from neat.grid import Bounds
 from neat.auto_atom_compiler import AutoAtomCompiler
-from pathlib import Path
+from neat.grid import Bounds
 
 logger.remove()
 log_path = f"logs/{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
@@ -14,7 +15,10 @@ time = 3600
 
 res_folder = Path("RES")
 res_folder.mkdir(parents=True, exist_ok=True)
-for filename, l in [("len_5_weight_2.txt", 5), ("len_6_weight_2.txt", 6)]:
+for filename, l in [
+    ("len_5_weight_2.txt", 5),
+    ("len_6_weight_2.txt", 6),
+]:
     codes = build_css_codes_and_params(filename, l)
     for code, params in codes:
         logger.info(f"[[{params}]] begin")
@@ -29,5 +33,9 @@ for filename, l in [("len_5_weight_2.txt", 5), ("len_6_weight_2.txt", 6)]:
         )
         logger.info(hardware_res)
         if hardware_res:
-            hardware_res[0].to_json_file(res_folder / f"gb_[[{params}]]_visit.json")
-            hardware_res[1].to_json_file(res_folder / f"gb_[[{params}]]_locs.json")
+            hardware_res[0].to_json_file(
+                res_folder / f"gb_[[{params}]]_visit.json"
+            )
+            hardware_res[1].to_json_file(
+                res_folder / f"gb_[[{params}]]_locs.json"
+            )

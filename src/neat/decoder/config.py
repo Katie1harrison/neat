@@ -1,6 +1,7 @@
 """Configuration utilities for the Stim-based decoder."""
 
 from dataclasses import dataclass, fields
+
 from numpy import sqrt
 
 
@@ -27,7 +28,11 @@ class AtomDecoderConfig:
         if self.error_measure is None:
             self.error_measure = self.error_prob
         if self.transfer_error is None:
-            self.transfer_error = (self.error_prob, self.error_prob, self.error_prob)
+            self.transfer_error = (
+                self.error_prob,
+                self.error_prob,
+                self.error_prob,
+            )
 
         self._check_prob()
 
