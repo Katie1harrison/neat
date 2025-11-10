@@ -7,6 +7,7 @@ from math import exp
 from typing import List, Optional, Tuple
 
 from beliefmatching import detector_error_model_to_check_matrices
+import pymatching
 from galois import FieldArray
 from ldpc.bplsd_decoder import BpLsdDecoder
 from loguru import logger
@@ -404,6 +405,19 @@ class AtomMemoryStimSimulator:
         )
 
         model = self.circuit.detector_error_model()
+        
+        if self.config.matching_decode:
+            dem = self.circuit.detector_error_model(decompose_errors=True)
+            MWPM = pymatching.Matching.from_detector_error_model(dem)
+            pred = MWPM.decode_batch(syndrome_matrix)
+            K = model.num_observables
+            ler = ((shots) * K - (pred ^ actual_observables).sum()) / (
+                (shots) * K
+            )
+            wer = (shots - (pred ^ actual_observables).all(axis=1).sum()) / shots
+            wer_std = sqrt(wer * (1 - wer) / shots)
+            ler_std = sqrt(ler * (1 - ler) / (shots * K))
+            return wer, ler, wer_std, ler_std
 
         matrices = detector_error_model_to_check_matrices(
             model, allow_undecomposed_hyperedges=True

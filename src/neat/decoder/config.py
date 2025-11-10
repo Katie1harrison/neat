@@ -21,6 +21,7 @@ class AtomDecoderConfig:
     grid_distance: float = 15 * 1e-6  # m
     move_acceleration: float = 2750  # m/s^2
     t2 = 1.5  # s, Rydberg state relaxation time
+    matching_decode: bool = False # use matching decoder if the code is surface code
 
     def __post_init__(self) -> None:
         if self.error_reset is None:
