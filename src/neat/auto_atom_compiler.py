@@ -276,7 +276,7 @@ class AutoAtomCompiler:
         schedule_info: ScheduleInfo,
         atom_visit_locations: AtomLocations,
         decoder_config: AtomDecoderConfig | None = None,
-    ):
+    )-> float:
         """
         simulate the schedule with noise using stim,
         then decoder to compiler error rate
@@ -289,11 +289,11 @@ class AutoAtomCompiler:
             decoder_config = AtomDecoderConfig()
 
         self._simulator.config = decoder_config
-        self._simulator.update_simulator(
+        rough_fid = self._simulator.update_simulator(
             schedule=schedule_info.full_schedule,
             locs=atom_visit_locations,
         )
-        return
+        return rough_fid
 
     def update_simulate_config(self, **kwargs):
         self._simulator.config.update(**kwargs)

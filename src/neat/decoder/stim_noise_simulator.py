@@ -143,7 +143,7 @@ class AtomMemoryStimSimulator:
             circuit.append(
                 "DEPOLARIZE1",
                 moved_qubits,
-                self.config.transfer_error,
+                self.config.error_transfer,
             )
 
             apply_idle(
@@ -154,7 +154,7 @@ class AtomMemoryStimSimulator:
             circuit.append(
                 "DEPOLARIZE1",
                 moved_qubits,
-                self.config.transfer_error,
+                self.config.error_transfer,
             )
 
         circuit.append("H", self.layout.x_ancillas)
@@ -478,9 +478,66 @@ class AtomMemoryStimSimulator:
 
         return wer, ler, wer_std, ler_std
 
+    def cal_rough_fid(self)-> float:
+        rough_fid = 1
+        
+        assert self.locs is not None
+        
+        qubit_num = len(self.schedule.qubits)
+        busy_time = [0 for _ in range(qubit_num)] # the time that a qubit is performing gates or atom transfers
+        whole_time = 0
+        
+        for t in range(self.locs.stage_num):
+            
+            if self.locs.light[t]:
+                # 2q gate
+                layer = self.schedule[t]
+                rough_fid *= (1-self.config.error_2q)**len(layer.gates)
+                
+                active_qubit = layer.qubits
+                rough_fid *= (1-self.config.error_exec)**(qubit_num-len(active_qubit))
+                
+                # update busy time about gate
+                for q in active_qubit:
+                    busy_time[q] += self.config.time_2q
+                
+                whole_time += self.config.time_2q
+            
+            moved_x, moved_z = self.locs.moved_atoms(t)
+            moved_ancillas = [
+                self.layout.x_ancillas[a] for a in moved_x
+            ] + [
+                self.layout.z_ancillas[b] for b in moved_z
+            ]
+            
+            if len(moved_ancillas) == 0:
+                continue
+            move_time=self.config.move_time(
+                max(
+                    [
+                        edge.distance()
+                        for edge in self.locs.moved_edges(t)
+                    ]
+                )
+            )
+            # transfer fidelity
+            rough_fid *= (1-self.config.error_transfer)**(len(moved_ancillas)*2)
+            # update busy time about transfer
+            for q in moved_ancillas:
+                busy_time[q] += self.config.time_transfer*2
+            
+            whole_time += 2*self.config.time_transfer + move_time
+            
+        # idle_error
+        idle_time = [whole_time-t for t in busy_time]
+        for t in idle_time:
+            rough_fid *= (1-t/self.config.t2)
+        
+        return rough_fid
+        
     def update_simulator(
         self, schedule: Schedule, locs: AtomLocations
-    ) -> None:
+    ) -> float:
         """simulate the noise stim circuit, and return decoder result"""
         logger.debug("update simulator with {} layers", len(schedule))
         self.schedule = schedule
@@ -489,4 +546,4 @@ class AtomMemoryStimSimulator:
         self._validate_schedule()
         self._build_circuit()
 
-        return
+        return self.cal_rough_fid()

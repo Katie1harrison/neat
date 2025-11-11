@@ -15,7 +15,8 @@ class AtomDecoderConfig:
     error_reset: float = None
     error_measure: float = None
     error_2q: float = 1 - 0.997
-    transfer_error: float = 1 - 0.999
+    error_transfer: float = 1 - 0.999
+    error_exec: float = 1 - 0.9975
     time_2q: float = 360 * 1e-9  # s
     time_transfer: float = 15 * 1e-6  # s
     grid_distance: float = 15 * 1e-6  # m
@@ -28,8 +29,8 @@ class AtomDecoderConfig:
             self.error_reset = self.error_prob
         if self.error_measure is None:
             self.error_measure = self.error_prob
-        if self.transfer_error is None:
-            self.transfer_error = (
+        if self.error_transfer is None:
+            self.error_transfer = (
                 self.error_prob,
                 self.error_prob,
                 self.error_prob,
