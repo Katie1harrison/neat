@@ -13,15 +13,13 @@ if __name__ == "__main__":
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
-    x, y = symbols("x y")
-    poly_a = x + 1 + y**2
-    poly_b = y + 1 + x**2
-    l, m = 3, 3
-    qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
+    qecc = codes.SurfaceCode(3, 3)
 
     compiler = AutoAtomCompiler(qecc)
-    res = compiler.compile_naive_visit()
-
-    wer, ler = compiler.decoder(res)
+    schedule,locs = compiler.compile_map_with_visit()
+    compiler.simulate(schedule,locs)
+    
+    compiler.update_simulate_config(matching_decode=True)
+    wer, ler, _, _ = compiler.decoder()
     print("WER:", wer)
     print("LER:", ler)
