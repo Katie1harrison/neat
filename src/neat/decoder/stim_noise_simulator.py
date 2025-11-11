@@ -390,7 +390,7 @@ class AtomMemoryStimSimulator:
             "Finished building circuit",
         )
 
-    def _decode(
+    def decode(
         self, shots: int = 1000, decoder_worker: int = 1
     ) -> Tuple[float, float, float, float]:
         if not self.circuit:

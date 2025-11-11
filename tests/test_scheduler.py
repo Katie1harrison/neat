@@ -5,6 +5,7 @@ from neat.scheduler import (
     ColoringModel,
     ScheduleInfo,
     VisitationResult,
+    VisitOrder,
     build_time_schedule,
     visit_to_schedule,
     max_row_column_weight,
@@ -20,8 +21,8 @@ def test_naive_schedule_basic() -> None:
     data = [4, 5]
     x_check_orders = naive_schedule(x_check)
     z_check_orders = naive_schedule(z_check)
-    assert x_check_orders == [[0, -1], [-1, 0]]
-    assert z_check_orders == [[0, -1], [-1, 0]]
+    assert x_check_orders == VisitOrder([[0, -1], [-1, 0]])
+    assert z_check_orders == VisitOrder([[0, -1], [-1, 0]])
 
     layout = CodeLayout(x_ancillas=x_anc, z_ancillas=z_anc, data_qubits=data)
 
@@ -96,7 +97,7 @@ def test_coloring_schedule_layers_and_orientation() -> None:
 
 
 def test_convert_schedule_and_weights() -> None:
-    visit = VisitationResult(x_check_orders=[[0, 1]], z_check_orders=[[-1, -1]])
+    visit = VisitationResult(x_check_orders=VisitOrder([[0, 1]]), z_check_orders=VisitOrder([[-1, -1]]))
     layout = CodeLayout(x_ancillas=[0], z_ancillas=[3], data_qubits=[1, 2])
     info = visit_to_schedule(visit, layout)
 

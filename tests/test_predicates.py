@@ -3,7 +3,6 @@
 from neat.grid import (
     DirectedLine,
     NoStrictCrossing,
-    ParallelAnyDir,
     ParallelSameDir,
 )
 
@@ -14,9 +13,7 @@ def test_parallel_predicates() -> None:
     e2 = DirectedLine(2, 3, 0, 0)
     e3 = DirectedLine(1, 0, 0, 0)
 
-    assert ParallelAnyDir(e1, e2).check() is True
     assert ParallelSameDir(e1, e2).check() is True
-    assert ParallelAnyDir(e1, e3).check() is True
     assert ParallelSameDir(e1, e3).check() is False
 
 

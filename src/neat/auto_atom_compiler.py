@@ -301,6 +301,6 @@ class AutoAtomCompiler:
     def decoder(self, shots: int = 1000, decoder_worker: int = 1):
         assert self._simulator.circuit is not None
 
-        return self._simulator._decode(
+        return self._simulator.decode(
             shots=shots, decoder_worker=decoder_worker
         )

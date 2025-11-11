@@ -106,7 +106,7 @@ class ColoringModel:
                 orders[ancilla_idx][data_idx] = self._coloring[
                     (ancilla, data)
                 ]
-        return orders
+        return VisitOrder(orders)
 
     def visualize(self) -> None:
         """save biGraph with coloring and show"""
