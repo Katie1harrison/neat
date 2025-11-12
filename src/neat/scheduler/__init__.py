@@ -1,7 +1,5 @@
 """
 Scheduling utilities for stabilizer measurement circuits.
-
-origin author: Kai Zhang
 """
 
 from .coloring import ColoringModel
