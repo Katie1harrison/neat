@@ -259,6 +259,7 @@ class AutoAtomCompiler:
             self.hz_matrix,
             self._bound,
             ParallelSameDir,
+            symmetry_level=2
         )
         res = model.find_min_depth(
             min_attempts=min_attempts,
