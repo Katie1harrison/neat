@@ -12,7 +12,7 @@ logger.add(
     f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log", level="INFO"
 )
 
-for d in [3]:
+for d in [3, 5, 7, 9, 11, 13, 15, 17, 19]:
     code = codes.SurfaceCode(d, d)
     para = code.get_code_params()
     code_name = code.name
@@ -22,9 +22,9 @@ for d in [3]:
 
     m = AutoAtomCompiler(code=code, bound=Bounds(d + 2, d + 2))
 
-    res = m.compile_map_with_visit(timeout=3600 * 4, max_attempts=5)
+    res = m.compile_map_with_visit(timeout=3600 * 2, max_attempts=5)
     print(res)
 
     if res:
         res[0].to_json_file(Path(res_folder / "visit.json"))
-        res[1].to_json_file(Path(res_folder / "locations.json"))
+        res[1].to_json_file(Path(res_folder / "schedule.json"))
