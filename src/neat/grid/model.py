@@ -64,9 +64,7 @@ class ModelConfig:
         return cls(
             bounds=Bounds.from_dict(data.get("bounds")),
             ignore_loops=data.get("ignore_loops", True),
-            include_zero_length_edges=data.get(
-                "include_zero_length_edges", False
-            ),
+            include_zero_length_edges=data.get("include_zero_length_edges", False),
             unordered_pairs=data.get("unordered_pairs", True),
         )
 
@@ -111,9 +109,7 @@ class GridEdgeSMT:
             # In earlier versions this was a method, but now it is accessed
             # without calling.  Using parentheses here triggers a ``TypeError``
             # during the quick sanity check in the tests.
-            if self.cfg.bounds.size <= nodes_num - len(
-                set(collapsible_list)
-            ):
+            if self.cfg.bounds.size <= nodes_num - len(set(collapsible_list)):
                 logger.debug(
                     f"Bounds {self.cfg.bounds} too small for {nodes_num} nodes"
                 )
@@ -127,9 +123,7 @@ class GridEdgeSMT:
 
         b = self.cfg.bounds
         if b is None:
-            raise ValueError(
-                "Bounds must be provided for CP-SAT model"
-            )
+            raise ValueError("Bounds must be provided for CP-SAT model")
 
         self.model = cp_model.CpModel()
         self.coords = {
@@ -146,9 +140,7 @@ class GridEdgeSMT:
     def edge_sets_pop(self):
         """Remove the last edge from the final edge set, dropping empty sets."""
 
-        assert (
-            self.edge_sets
-        ), "there should some edge sets in this problem"
+        assert self.edge_sets, "there should some edge sets in this problem"
         assert self.edge_sets[-1].edges, ValueError("a null list")
         removed = self.edge_sets[-1].edges.pop()
         logger.debug(
@@ -168,11 +160,7 @@ class GridEdgeSMT:
             return []
 
         max_len = max(es.len for es in self.edge_sets)
-        idx_max = max(
-            i
-            for i, es in enumerate(self.edge_sets)
-            if es.len == max_len
-        )
+        idx_max = max(i for i, es in enumerate(self.edge_sets) if es.len == max_len)
         target = self.edge_sets[idx_max]
         n = target.len
 
@@ -189,9 +177,7 @@ class GridEdgeSMT:
         right_name = f"{target.name}-"
 
         left_set = EdgeSet(name=left_name, edges=deepcopy(left_edges))
-        right_set = EdgeSet(
-            name=right_name, edges=deepcopy(right_edges)
-        )
+        right_set = EdgeSet(name=right_name, edges=deepcopy(right_edges))
 
         new_sets: List[EdgeSet] = deepcopy(self.edge_sets)
         new_sets.pop(idx_max)
@@ -246,9 +232,7 @@ class GridEdgeSMT:
             self.model.Add(self.coords[pin_node][0] == x_val)
             self.model.Add(self.coords[pin_node][1] == y_val)
         else:
-            logger.error(
-                f"pin node:{pin_node} is not in nodes:{self.nodes}"
-            )
+            logger.error(f"pin node:{pin_node} is not in nodes:{self.nodes}")
 
     def block_current_model(self) -> None:
         """Add a blocking clause to enumerate multiple solutions."""
@@ -278,18 +262,12 @@ class GridEdgeSMT:
 
         for i, node_i in enumerate(self.nodes):
             for node_j in self.nodes[i + 1 :]:
-                same_group = (
-                    gid[node_i] != -1 and gid[node_i] == gid[node_j]
-                )
+                same_group = gid[node_i] != -1 and gid[node_i] == gid[node_j]
                 if not same_group:
                     xi, yi = self.coords[node_i]
                     xj, yj = self.coords[node_j]
-                    bx = self.model.NewBoolVar(
-                        f"dx_{node_i}_{node_j}"
-                    )
-                    by = self.model.NewBoolVar(
-                        f"dy_{node_i}_{node_j}"
-                    )
+                    bx = self.model.NewBoolVar(f"dx_{node_i}_{node_j}")
+                    by = self.model.NewBoolVar(f"dy_{node_i}_{node_j}")
                     self.model.Add(xi != xj).OnlyEnforceIf(bx)
                     self.model.Add(xi == xj).OnlyEnforceIf(bx.Not())
                     self.model.Add(yi != yj).OnlyEnforceIf(by)
@@ -333,9 +311,9 @@ class GridEdgeSMT:
                 edge2 = DirectedLine.from_nodes(
                     start=self.coords[u2], end=self.coords[v2]
                 )  # u2->v2
-                self.predicate(
-                    edge1=edge1, edge2=edge2
-                ).add_constraints(self.model, max_delta)
+                self.predicate(edge1=edge1, edge2=edge2).add_constraints(
+                    self.model, max_delta
+                )
 
 
 class GridSolution:
@@ -370,17 +348,12 @@ class GridSolution:
     def to_json(self, path: Union[str, Path]) -> None:
         """Serialize the solution to JSON."""
         data = {
-            "coords": {
-                node: list(coord)
-                for node, coord in self.coords.items()
-            },
+            "coords": {node: list(coord) for node, coord in self.coords.items()},
             "edge_sets": [asdict(es) for es in self.edge_sets],
             "collapsible_groups": self.groups,
             "config": asdict(self.cfg),
         }
-        Path(path).write_text(
-            json.dumps(data, indent=2), encoding="utf-8"
-        )
+        Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     @classmethod
     def from_json(cls, path: Union[str, Path]) -> "GridSolution":
@@ -403,9 +376,7 @@ class GridSolution:
         b = self.cfg.bounds
         return (b.xmin <= x < b.xmax) and (b.ymin <= y < b.ymax)
 
-    def _different_or_same_allowed(
-        self, node1: Node, node2: Node
-    ) -> bool:
+    def _different_or_same_allowed(self, node1: Node, node2: Node) -> bool:
         xi, yi = self.coords[node1]
         xj, yj = self.coords[node2]
         same_group = self._gid.get(node1) != -1 and (
@@ -438,9 +409,7 @@ class GridSolution:
                     if i != j:
                         yield work[i], work[j]
 
-    def _verify_edge(
-        self, edges: Sequence[Tuple[Node, Node]]
-    ) -> bool:
+    def _verify_edge(self, edges: Sequence[Tuple[Node, Node]]) -> bool:
         for u, v in edges:
             if (u not in self.nodes) or (v not in self.nodes):
                 return False
@@ -453,16 +422,12 @@ class GridSolution:
         logger.info(f"Verifying solution for {self.nodes_num} nodes")
         for node, (x, y) in self.coords.items():
             if not self._in_bounds(x, y):
-                logger.error(
-                    f"node {node} out of bound, here it is in {(x, y)}"
-                )
+                logger.error(f"node {node} out of bound, here it is in {(x, y)}")
                 return False
 
         for i, node_i in enumerate(self.nodes[:-1]):
             for node_j in self.nodes[i + 1 :]:
-                if not self._different_or_same_allowed(
-                    node_i, node_j
-                ):
+                if not self._different_or_same_allowed(node_i, node_j):
                     return False
 
         for es in self.edge_sets:
@@ -471,16 +436,10 @@ class GridSolution:
 
             for (u1, v1), (u2, v2) in self._iter_edge_pairs(es.edges):
                 if not self.cfg.include_zero_length_edges:
-                    if self._edge_zero_length(
-                        u1, v1
-                    ) or self._edge_zero_length(u2, v2):
+                    if self._edge_zero_length(u1, v1) or self._edge_zero_length(u2, v2):
                         continue
-                e1 = DirectedLine.from_nodes(
-                    start=self.coords[u1], end=self.coords[v1]
-                )
-                e2 = DirectedLine.from_nodes(
-                    start=self.coords[u2], end=self.coords[v2]
-                )
+                e1 = DirectedLine.from_nodes(start=self.coords[u1], end=self.coords[v1])
+                e2 = DirectedLine.from_nodes(start=self.coords[u2], end=self.coords[v2])
 
                 if not predicate(e1, e2).check():
                     return False
@@ -511,9 +470,7 @@ class GridSolution:
         ax.set_ylim(ymin, ymax)
 
         cmap = cm.get_cmap("tab20")
-        colors = {
-            node: cmap(i % 20) for i, node in enumerate(show_nodes)
-        }
+        colors = {node: cmap(i % 20) for i, node in enumerate(show_nodes)}
         for node in show_nodes:
             x, y = self.coords[node]
             ax.scatter(x, y, color=colors[node], zorder=3)

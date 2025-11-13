@@ -72,20 +72,12 @@ def apply_transform_matrix(
         # (2X' - CX2) = a*(2*X - CX2) + b*(2*Y - CY2)
         model.Add(
             2 * x_prime
-            == 2 * a * x
-            + 2 * b * y
-            + double_cx
-            - a * double_cx
-            - b * double_cy
+            == 2 * a * x + 2 * b * y + double_cx - a * double_cx - b * double_cy
         )
         # (2Y' - CY2) = c*(2*X - CX2) + d*(2*Y - CY2)
         model.Add(
             2 * y_prime
-            == 2 * c * x
-            + 2 * d * y
-            + double_cy
-            - c * double_cx
-            - d * double_cy
+            == 2 * c * x + 2 * d * y + double_cy - c * double_cx - d * double_cy
         )
         out.append((x_prime, y_prime))
     return out

@@ -58,7 +58,7 @@ class AutoAtomCompiler:
         )
         if bound is None:
             n = self._code.num_checks + self._code.num_qubits
-            self._bound = Bounds(ceil(n) + 1, ceil(n) + 1)
+            self._bound = Bounds(ceil(n) + 2, ceil(n) + 2)
         else:
             self._bound = bound
 
@@ -96,9 +96,7 @@ class AutoAtomCompiler:
     def z_ancillas(self) -> list[Qubit]:
         """Ancilla indices associated with Z stabilizers."""
 
-        return list(
-            range(self._code.num_checks_x, self._code.num_checks)
-        )
+        return list(range(self._code.num_checks_x, self._code.num_checks))
 
     @cached_property
     def data_qubits(self) -> List[Qubit]:
@@ -115,9 +113,7 @@ class AutoAtomCompiler:
     def qubits(self) -> List[Qubit]:
         """All qubit indices including ancillas and data qubits."""
 
-        return list(
-            range(self._code.num_checks + self._code.num_qubits)
-        )
+        return list(range(self._code.num_checks + self._code.num_qubits))
 
     @cached_property
     def layout(self) -> CodeLayout:
@@ -143,18 +139,12 @@ class AutoAtomCompiler:
                     assert gate.control in self.layout.x_ancillas
 
             for i, ancilla in enumerate(self.layout.x_ancillas):
-                related_qubits = sorted(
-                    schedule.related_qubits(ancilla)
-                )
+                related_qubits = sorted(schedule.related_qubits(ancilla))
                 related_index = [
-                    qubit - self.code.num_checks
-                    for qubit in related_qubits
+                    qubit - self.code.num_checks for qubit in related_qubits
                 ]
 
-                assert all(
-                    self.hx_matrix[i][idx] == 1
-                    for idx in related_index
-                )
+                assert all(self.hx_matrix[i][idx] == 1 for idx in related_index)
                 assert all(
                     self.hx_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -166,17 +156,11 @@ class AutoAtomCompiler:
                     assert gate.target in self.layout.z_ancillas
 
             for i, ancilla in enumerate(self.layout.z_ancillas):
-                related_qubits = sorted(
-                    schedule.related_qubits(ancilla)
-                )
+                related_qubits = sorted(schedule.related_qubits(ancilla))
                 related_index = [
-                    qubit - self.code.num_checks
-                    for qubit in related_qubits
+                    qubit - self.code.num_checks for qubit in related_qubits
                 ]
-                assert all(
-                    self.hz_matrix[i][idx] == 1
-                    for idx in related_index
-                )
+                assert all(self.hz_matrix[i][idx] == 1 for idx in related_index)
                 assert all(
                     self.hz_matrix[i][idx] == 0
                     for idx in range(self.code.num_qubits)
@@ -212,12 +196,8 @@ class AutoAtomCompiler:
 
     def compile_color_visit(self) -> VisitationResult:
         """Compile circuits using a bipartite edge-coloring model."""
-        x_orders = ColoringModel(
-            check_matrix=self.hx_matrix
-        ).visitation_orders()
-        z_orders = ColoringModel(
-            check_matrix=self.hz_matrix
-        ).visitation_orders()
+        x_orders = ColoringModel(check_matrix=self.hx_matrix).visitation_orders()
+        z_orders = ColoringModel(check_matrix=self.hz_matrix).visitation_orders()
 
         return VisitationResult(
             x_check_orders=x_orders,
@@ -251,15 +231,13 @@ class AutoAtomCompiler:
     def visit_to_schedule(self, visit: VisitationResult):
         return visit_to_schedule(visit=visit, layout=self.layout)
 
-    def compile_map_with_visit(
-        self, timeout=600, max_attempts=20, min_attempts=1
-    ):
+    def compile_map_with_visit(self, timeout=600, max_attempts=20, min_attempts=1):
         model = AtomVisitationModel(
             self.hx_matrix,
             self.hz_matrix,
             self._bound,
             ParallelSameDir,
-            symmetry_level=2
+            symmetry_level=2,
         )
         res = model.find_min_depth(
             min_attempts=min_attempts,
@@ -277,7 +255,7 @@ class AutoAtomCompiler:
         schedule_info: ScheduleInfo,
         atom_visit_locations: AtomLocations,
         decoder_config: AtomDecoderConfig | None = None,
-    )-> float:
+    ) -> float:
         """
         simulate the schedule with noise using stim,
         then decoder to compiler error rate
@@ -301,6 +279,4 @@ class AutoAtomCompiler:
 
     def decoder(self, shots: int = 1000, decoder_worker: int = 1):
         assert self._simulator.circuit is not None
-        return self._simulator.decode(
-            shots=shots, decoder_worker=decoder_worker
-        )
+        return self._simulator.decode(shots=shots, decoder_worker=decoder_worker)

@@ -19,9 +19,7 @@ from .utils import (
 class VisitationModel:
     """CP-SAT model for the visitation scheduling problem."""
 
-    def __init__(
-        self, x_checks, z_checks, symmetry_level: int = 1
-    ) -> None:
+    def __init__(self, x_checks, z_checks, symmetry_level: int = 1) -> None:
         """Store parity-check matrices without building the solver model."""
 
         self._x_checks = x_checks
@@ -42,18 +40,12 @@ class VisitationModel:
     @cached_property
     def x_ancilla_active(self):
         """return the x ancilla active data qubits"""
-        return [
-            [q for q, val in enumerate(row) if val]
-            for row in self._x_checks
-        ]
+        return [[q for q, val in enumerate(row) if val] for row in self._x_checks]
 
     @cached_property
     def z_ancilla_active(self):
         """return the x ancilla active data qubits"""
-        return [
-            [q for q, val in enumerate(row) if val]
-            for row in self._z_checks
-        ]
+        return [[q for q, val in enumerate(row) if val] for row in self._z_checks]
 
     # ------------------------------------------------------------------
     # Model construction helpers
@@ -79,9 +71,7 @@ class VisitationModel:
         m, n = len(matrix), len(matrix[0])
         orders = [
             [
-                self.model.NewIntVar(
-                    -1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}"
-                )
+                self.model.NewIntVar(-1, self.depth_limit - 1, f"T_{prefix}_{i}_{j}")
                 for j in range(n)
             ]
             for i in range(m)
@@ -118,24 +108,13 @@ class VisitationModel:
             for data, val in enumerate(row):
                 if val:
                     activates.append(self._z_orders[z_ancilla][data])
-        self.model.Add(
-            2 * sum(activates)
-            <= (self.depth_limit - 1) * len(activates)
-        )
+        self.model.Add(2 * sum(activates) <= (self.depth_limit - 1) * len(activates))
 
-        idx, qubits = max(
-            enumerate(self.x_ancilla_active), key=lambda x: len(x[1])
-        )
-        self.model.AddMinEquality(
-            0, [self._x_orders[idx][q] for q in qubits]
-        )
+        idx, qubits = max(enumerate(self.x_ancilla_active), key=lambda x: len(x[1]))
+        self.model.AddMinEquality(0, [self._x_orders[idx][q] for q in qubits])
 
-        idx, qubits = max(
-            enumerate(self.z_ancilla_active), key=lambda x: len(x[1])
-        )
-        self.model.AddMinEquality(
-            0, [self._z_orders[idx][q] for q in qubits]
-        )
+        idx, qubits = max(enumerate(self.z_ancilla_active), key=lambda x: len(x[1]))
+        self.model.AddMinEquality(0, [self._z_orders[idx][q] for q in qubits])
 
     def _lex_order_breaker(self):
         activates = []
@@ -177,9 +156,7 @@ class VisitationModel:
     def _add_ancilla_constraints(self, checks, orders):
         """Ensure all checks performed by an ancilla occur at distinct times."""
         for ancilla, row in enumerate(checks):
-            active_data = [
-                orders[ancilla][j] for j, val in enumerate(row) if val
-            ]
+            active_data = [orders[ancilla][j] for j, val in enumerate(row) if val]
             if len(active_data) > 1:
                 logger.debug(
                     f"{active_data} should diff cause occupy"
@@ -191,17 +168,11 @@ class VisitationModel:
         """Require overlapping X/Z checks to commute on shared data qubits."""
         for x_ancilla, x_row in enumerate(self._x_checks):
             for z_ancilla, z_row in enumerate(self._z_checks):
-                overlap = [
-                    d
-                    for d, (x, z) in enumerate(zip(x_row, z_row))
-                    if x and z
-                ]
+                overlap = [d for d, (x, z) in enumerate(zip(x_row, z_row)) if x and z]
                 if not overlap:
                     continue
 
-                logger.debug(
-                    f"x row: {x_row}, and z row: {z_row}, thus"
-                )
+                logger.debug(f"x row: {x_row}, and z row: {z_row}, thus")
                 logger.debug(
                     f"x ancilla {x_ancilla} and z ancilla {z_ancilla} "
                     f"overlap in qubits {overlap}"
@@ -263,20 +234,12 @@ class VisitationModel:
         assert self._z_orders is not None
 
         x_orders = VisitOrder(
-            [
-                [solver.Value(var) for var in row]
-                for row in self._x_orders
-            ]
+            [[solver.Value(var) for var in row] for row in self._x_orders]
         )
         z_orders = VisitOrder(
-            [
-                [solver.Value(var) for var in row]
-                for row in self._z_orders
-            ]
+            [[solver.Value(var) for var in row] for row in self._z_orders]
         )
-        return VisitationResult(
-            x_check_orders=x_orders, z_check_orders=z_orders
-        )
+        return VisitationResult(x_check_orders=x_orders, z_check_orders=z_orders)
 
     def _build_solver(self, max_seconds: int) -> cp_model.CpSolver:
         solver = cp_model.CpSolver()
@@ -285,9 +248,7 @@ class VisitationModel:
         solver.parameters.enumerate_all_solutions = False
         return solver
 
-    def solve(
-        self, depth_limit: int, max_seconds: int
-    ) -> Optional[VisitationResult]:
+    def solve(self, depth_limit: int, max_seconds: int) -> Optional[VisitationResult]:
         """Build and solve the model with ``depth_limit`` within ``max_seconds``."""
         logger.info(
             f"try solve the schedule within {max_seconds}s using T_max={depth_limit}"
@@ -299,22 +260,14 @@ class VisitationModel:
         status = solver.Solve(self.model)
 
         if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-            logger.info(
-                f"Perfect Solution for T_max = {self.depth_limit}:"
-            )
+            logger.info(f"Perfect Solution for T_max = {self.depth_limit}:")
             return self._build_solution(solver)
         if status == cp_model.INFEASIBLE:
-            logger.critical(
-                "No solution exists! (no timeout problem)"
-            )
+            logger.critical("No solution exists! (no timeout problem)")
         elif status == cp_model.UNKNOWN:
-            logger.critical(
-                "No solution found within time limit (timeout)."
-            )
+            logger.critical("No solution found within time limit (timeout).")
         elif status == cp_model.MODEL_INVALID:
-            logger.critical(
-                "The model is invalid — check constraints/variables."
-            )
+            logger.critical("The model is invalid — check constraints/variables.")
         else:
             logger.error("Error: Unexpected solver status!")
         return None

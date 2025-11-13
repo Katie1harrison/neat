@@ -41,9 +41,7 @@ def add_lex_leq(
     assert len(lhs) == len(rhs)
     n = len(lhs)
 
-    prefix = [
-        model.NewBoolVar(f"{name}_pref_{i}") for i in range(n + 1)
-    ]
+    prefix = [model.NewBoolVar(f"{name}_pref_{i}") for i in range(n + 1)]
     model.Add(prefix[0] == 1)
 
     for i in range(n):
