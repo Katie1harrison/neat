@@ -8,9 +8,7 @@ from neat.auto_atom_compiler import AutoAtomCompiler
 from neat.grid import Bounds
 
 logger.remove()
-logger.add(
-    f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log", level="INFO"
-)
+logger.add(f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log", level="INFO")
 
 for d in [3, 5, 7, 9, 11, 13, 15, 17, 19]:
     code = codes.SurfaceCode(d, d, rotated=False)

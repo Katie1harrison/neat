@@ -35,9 +35,7 @@ for res in codes_res:
         for i, loc in enumerate(locs.data_locations):
             x, y = loc[0], loc[1]
             ax.scatter(x, y, color="black", zorder=3)
-            ax.text(
-                x, y, str(i), color="black", ha="right", va="bottom"
-            )
+            ax.text(x, y, str(i), color="black", ha="right", va="bottom")
 
         moving = []
         for x_ancilla in range(len(locs.x_visit_locations)):

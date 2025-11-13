@@ -42,9 +42,7 @@ if __name__ == "__main__":
 
     # logging
     logger.remove()
-    log_path = (
-        LOG_DIR / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
-    )
+    log_path = LOG_DIR / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}.log"
     logger.add(log_path.as_posix(), level="INFO")
 
     argu_list = {
@@ -58,9 +56,7 @@ if __name__ == "__main__":
     with RESULT_FILE.open("a", newline="") as f:
         writer = csv.writer(f)
         if need_header:
-            writer.writerow(
-                ["d", "level", "success", "time_sec", "finished_at"]
-            )
+            writer.writerow(["d", "level", "success", "time_sec", "finished_at"])
             f.flush()
 
         for level in argu_list.keys():
@@ -68,15 +64,9 @@ if __name__ == "__main__":
                 for predicate in [NoStrictCrossing, ParallelSameDir]:
                     print(d, level)
                     try:
-                        d_, level_, ok, t_sec = run_one(
-                            d, level, TIMEOUT, predicate
-                        )
-                        ts = datetime.now().strftime(
-                            "%Y-%m-%d %H:%M:%S"
-                        )
-                        writer.writerow(
-                            [d_, level_, ok, f"{t_sec:.3f}", ts]
-                        )
+                        d_, level_, ok, t_sec = run_one(d, level, TIMEOUT, predicate)
+                        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                        writer.writerow([d_, level_, ok, f"{t_sec:.3f}", ts])
                         f.flush()  # ensure incremental writes
 
                         if ok:
@@ -90,15 +80,11 @@ if __name__ == "__main__":
                             break
 
                     except Exception as e:
-                        ts = datetime.now().strftime(
-                            "%Y-%m-%d %H:%M:%S"
-                        )
+                        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
                         # still record the failure in CSV so the run is accounted for
                         writer.writerow([d, level, 0, "NA", ts])
                         f.flush()
-                        logger.error(
-                            f"d={d}, level={level} crashed: {e}"
-                        )
+                        logger.error(f"d={d}, level={level} crashed: {e}")
                         break
 
     logger.info("finish all")

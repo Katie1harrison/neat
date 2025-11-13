@@ -9,15 +9,13 @@ import csv, time
 from datetime import datetime
 
 logger.remove()
-timeout = 3600*2
+timeout = 3600 * 2
 logger.add(sink=f"logs/{datetime.now()}.log", level="INFO")
 RESULT_FILE = Path("results.csv")
 
 with RESULT_FILE.open("a", newline="") as f:
     writer = csv.writer(f)
-    writer.writerow(
-        ["code", "level", "depth", "time_sec"]
-    )
+    writer.writerow(["code", "level", "depth", "time_sec"])
     f.flush()
 
 for code_name, code_func in REGISTRY.items():
@@ -28,35 +26,29 @@ for code_name, code_func in REGISTRY.items():
     m = VisitationModel(x_checks=code.matrix_x, z_checks=code.matrix_z)
     t0 = time.time()
     res = m.find_min_depth(max_seconds=timeout)
-    t1= time.time()
-    
+    t1 = time.time()
+
     with RESULT_FILE.open("a", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(
-            [f"{code_name}", 0, res.depth, round(t1-t0,3)]
-        )
+        writer.writerow([f"{code_name}", 0, res.depth, round(t1 - t0, 3)])
         f.flush()
-    
+
     m.symmetry_level = 1
     t0 = time.time()
     res = m.find_min_depth(max_seconds=timeout)
-    t1= time.time()
-    
+    t1 = time.time()
+
     with RESULT_FILE.open("a", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(
-            [f"{code_name}", 1, res.depth, round(t1-t0,3)]
-        )
+        writer.writerow([f"{code_name}", 1, res.depth, round(t1 - t0, 3)])
         f.flush()
-        
+
     m.symmetry_level = 2
     t0 = time.time()
     res = m.find_min_depth(max_seconds=timeout)
-    t1= time.time()
-    
+    t1 = time.time()
+
     with RESULT_FILE.open("a", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(
-            [f"{code_name}", 2, res.depth, round(t1-t0,3)]
-        )
+        writer.writerow([f"{code_name}", 2, res.depth, round(t1 - t0, 3)])
         f.flush()
