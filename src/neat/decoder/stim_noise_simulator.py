@@ -179,15 +179,19 @@ class AtomMemoryStimSimulator:
                 )
                 circuit.append("TICK")
 
-            # move ancilla qubit
-            moved_x, moved_z = self.locs.moved_atoms(t)
-            moved_ancillas = [
+            # moved qubit
+            moved_data, moved_x, moved_z = self.locs.moved_atoms(t)
+            moved_qubits = [
+                self.layout.data_qubits[q] for q in moved_data
+            ] + [
                 self.layout.x_ancillas[a] for a in moved_x
-            ] + [self.layout.z_ancillas[b] for b in moved_z]
-            if len(moved_ancillas) == 0:
+            ] + [
+                self.layout.z_ancillas[b] for b in moved_z
+            ]
+            if len(moved_qubits) == 0:
                 continue
             apply_move_error(
-                moved_qubits=moved_ancillas,
+                moved_qubits=moved_qubits,
                 move_time=self.config.move_time(
                     max(
                         [
@@ -325,23 +329,23 @@ class AtomMemoryStimSimulator:
         return detector_shift_list
 
     def _validate_schedule(self) -> None:
-        for i, layer in enumerate(self.schedule):
+        for t, layer in enumerate(self.schedule):
             for gate in layer:
                 if gate.control in self.layout.x_ancillas:
                     assert gate.target in self.layout.data_qubits
                     q = self.layout.data_qubits.index(gate.target)
                     a = self.layout.x_ancillas.index(gate.control)
                     assert (
-                        self.locs.data_locations[q]
-                        == self.locs.x_visit_locations[a][i]
+                        self.locs.data_locations[q][t]
+                        == self.locs.x_visit_locations[a][t]
                     )
                 elif gate.control in self.layout.data_qubits:
                     assert gate.target in self.layout.z_ancillas
                     q = self.layout.data_qubits.index(gate.control)
                     a = self.layout.z_ancillas.index(gate.target)
                     assert (
-                        self.locs.data_locations[q]
-                        == self.locs.z_visit_locations[a][i]
+                        self.locs.data_locations[q][t]
+                        == self.locs.z_visit_locations[a][t]
                     )
                 else:
                     raise ValueError(
@@ -396,7 +400,7 @@ class AtomMemoryStimSimulator:
         if not self.circuit:
             raise ValueError("circuit is not be constructed")
 
-        logger.debug("Decoding {} shots", shots)
+        logger.debug(f"Decoding {shots} shots with {decoder_worker} worker")
 
         sampler = self.circuit.compile_detector_sampler()
 
@@ -501,14 +505,16 @@ class AtomMemoryStimSimulator:
                 
                 whole_time += self.config.time_2q
             
-            moved_x, moved_z = self.locs.moved_atoms(t)
-            moved_ancillas = [
+            moved_data, moved_x, moved_z = self.locs.moved_atoms(t)
+            moved_qubits = [
+                self.layout.data_qubits[q] for q in moved_data
+            ] + [
                 self.layout.x_ancillas[a] for a in moved_x
             ] + [
                 self.layout.z_ancillas[b] for b in moved_z
             ]
             
-            if len(moved_ancillas) == 0:
+            if len(moved_qubits) == 0:
                 continue
             move_time=self.config.move_time(
                 max(
@@ -519,9 +525,9 @@ class AtomMemoryStimSimulator:
                 )
             )
             # transfer fidelity
-            rough_fid *= (1-self.config.error_transfer)**(len(moved_ancillas)*2)
+            rough_fid *= (1-self.config.error_transfer)**(len(moved_qubits)*2)
             # update busy time about transfer
-            for q in moved_ancillas:
+            for q in moved_qubits:
                 busy_time[q] += self.config.time_transfer*2
             
             whole_time += 2*self.config.time_transfer + move_time
@@ -538,6 +544,7 @@ class AtomMemoryStimSimulator:
     ) -> float:
         """simulate the noise stim circuit, and return decoder result"""
         logger.debug("update simulator with {} layers", len(schedule))
+        logger.info(f"atom simulate config: {self.config}")
         self.schedule = schedule
         self.locs = locs
 

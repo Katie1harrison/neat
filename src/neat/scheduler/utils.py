@@ -558,6 +558,19 @@ class VisitationResult:
 
     x_check_orders: VisitOrder
     z_check_orders: VisitOrder
+    
+    def __init__(self, x_check_orders: Union[VisitOrder| List[List[int]]], z_check_orders: Union[VisitOrder| List[List[int]]]):
+        if isinstance(x_check_orders, list):
+            self.x_check_orders = VisitOrder(x_check_orders)
+        else:
+            assert isinstance(x_check_orders, VisitOrder)
+            self.x_check_orders = x_check_orders
+            
+        if isinstance(z_check_orders, list):
+            self.z_check_orders = VisitOrder(z_check_orders)
+        else:
+            assert isinstance(z_check_orders, VisitOrder)
+            self.z_check_orders = z_check_orders
 
     def __post_init__(self):
         assert (

@@ -31,17 +31,40 @@ from .symmetry import MATS, apply_transform_matrix
 class AtomLocations:
     """Locations of data qubits and ancilla visits."""
 
-    data_locations: List[Tuple[int, int]]
+    data_locations: List[List[Tuple[int, int]]]
     x_visit_locations: List[List[Tuple[int, int]]]
     z_visit_locations: List[List[Tuple[int, int]]]
     light: List[bool]
 
+
+    def __init__(
+        self,
+        data_locations: Union[List[Tuple[int, int]], List[List[Tuple[int, int]]]],
+        x_visit_locations: List[List[Tuple[int, int]]],
+        z_visit_locations: List[List[Tuple[int, int]]],
+        light: List[bool],
+    ):
+        # --- case 1: user gives single-stage data_locations: List[Tuple[int,int]] ---
+        if len(data_locations) > 0 and isinstance(data_locations[0], tuple):
+            # repeat for all stages
+            self.data_locations = [[loc for _ in range(len(light))] for loc in data_locations]
+        else:
+            # assume already List[List[Tuple]]
+            self.data_locations = data_locations
+
+        self.x_visit_locations = x_visit_locations
+        self.z_visit_locations = z_visit_locations
+        self.light = light
+
+        self.__post_init__()
+        
     def __post_init__(self):
         assert len(self.x_visit_locations) > 0
         assert len(self.z_visit_locations) > 0
         assert (
             len(self.x_visit_locations[0])
             == len(self.z_visit_locations[0])
+            == len(self.data_locations[0])
             == self.stage_num
         )
 
@@ -72,7 +95,7 @@ class AtomLocations:
                             t
                         ], f"{tag} ancilla {a} visit {q} in {t}, but light close"
                         assert (
-                            locations[a][t] == self.data_locations[q]
+                            locations[a][t] == self.data_locations[q][t]
                         ), f"{tag} ancilla {a} at {locations[a][t]} "
                         f"visit {q} at {self.data_locations[q]} in {t}, but didn't meet"
 
@@ -126,27 +149,35 @@ class AtomLocations:
             xmax=max(xs), xmin=min(xs), ymax=max(ys), ymin=min(ys)
         )
 
-    def moved_atoms(self, t: int) -> Tuple[List[int], List[int]]:
+    def moved_atoms(self, t: int) -> Tuple[List[int], List[int], List[int]]:
         if t >= self.stage_num - 1:
-            return [], []
+            return [], [], []
 
+        moved_data: List[int] = []
         moved_x: List[int] = []
         moved_z: List[int] = []
         for locs, records in [
+            [self.data_locations, moved_data],
             [self.x_visit_locations, moved_x],
             [self.z_visit_locations, moved_z],
         ]:
-            for ancilla, loc in enumerate(locs):
+            for qubit, loc in enumerate(locs):
                 if loc[t] != loc[t + 1]:
-                    records.append(ancilla)
-        return moved_x, moved_z
+                    records.append(qubit)
+        return moved_data, moved_x, moved_z
 
     def moved_edges(self, t: int) -> List[DirectedLine]:
         if t >= self.stage_num - 1:
             return []
 
-        moved_x, moved_z = self.moved_atoms(t)
+        moved_data, moved_x, moved_z = self.moved_atoms(t)
         move_edge = [
+            DirectedLine.from_nodes(
+                self.data_locations[q][t],
+                self.data_locations[q][t + 1],
+            )
+            for q in moved_data
+        ] + [
             DirectedLine.from_nodes(
                 self.x_visit_locations[ancilla][t],
                 self.x_visit_locations[ancilla][t + 1],
@@ -175,6 +206,31 @@ class AtomLocations:
                     ).to_bool(), f"move {ei} and move {ej} invalid"
 
         return True
+    
+    def to_visit(self) -> VisitationResult:
+        """Convert to VisitationResult."""
+        x_orders: List[List[int]] = []
+        for a, locs in enumerate(self.x_visit_locations):
+            order = [-1] * self.num_data_qubits
+            for t, loc in enumerate(locs):
+                for q, d_locs in enumerate(self.data_locations):
+                    if loc == d_locs[t] and self.light[t]:
+                        order[q] = t
+            x_orders.append(order)
+
+        z_orders: List[List[int]] = []
+        for a, locs in enumerate(self.z_visit_locations):
+            order = [-1] * self.num_data_qubits
+            for t, loc in enumerate(locs):
+                for q, d_locs in enumerate(self.data_locations):
+                    if loc == d_locs[t] and self.light[t]:
+                        order[q] = t
+            z_orders.append(order)
+
+        return VisitationResult(
+            x_check_orders=x_orders,
+            z_check_orders=z_orders,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """Return a JSON-serialisable representation of the locations."""
