@@ -395,7 +395,7 @@ class AtomMemoryStimSimulator:
                     futures,
                     desc="Parallel decoding",
                     total=len(futures),
-                    disable=self.config.tqdm,
+                    disable=True,
                 ):
                     succ, succ_logical = future.result()
                     successful_decodes_word += succ
