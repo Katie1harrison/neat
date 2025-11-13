@@ -411,10 +411,8 @@ class AtomMemoryStimSimulator:
             MWPM = pymatching.Matching.from_detector_error_model(dem)
             pred = MWPM.decode_batch(syndrome_matrix)
             K = model.num_observables
-            ler = ((shots) * K - (pred ^ actual_observables).sum()) / (
-                (shots) * K
-            )
-            wer = (shots - (pred ^ actual_observables).all(axis=1).sum()) / shots
+            ler = (pred ^ actual_observables).sum() / ((shots) * K)
+            wer = (pred ^ actual_observables).all(axis=1).sum() / shots
             wer_std = sqrt(wer * (1 - wer) / shots)
             ler_std = sqrt(ler * (1 - ler) / (shots * K))
             return wer, ler, wer_std, ler_std
