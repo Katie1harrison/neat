@@ -13,11 +13,11 @@ logger.add(
 )
 
 for d in [3, 5, 7, 9, 11, 13, 15, 17, 19]:
-    code = codes.SurfaceCode(d, d)
+    code = codes.SurfaceCode(d, d, rotated=False)
     para = code.get_code_params()
     code_name = code.name
     logger.info(f"{code_name} {d} begin")
-    res_folder = Path(f"res/{code_name}_{d}")
+    res_folder = Path(f"res/unrotated_{code_name}_{d}")
     res_folder.mkdir(parents=True, exist_ok=True)
 
     m = AutoAtomCompiler(code=code, bound=Bounds(d + 2, d + 2))
