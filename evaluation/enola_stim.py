@@ -56,7 +56,6 @@ def process_code(code_name: str, code_func) -> None:
     # Instantiate code and compiler once
     code = code_func()
     model = AutoAtomCompiler(code=code)
-    model.update_simulate_config(repeat_time=10)
 
     with enola_path.open("r", encoding="utf-8") as f:
         data = json.load(f)

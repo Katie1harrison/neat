@@ -58,7 +58,7 @@ class AutoAtomCompiler:
         )
         if bound is None:
             n = self._code.num_checks + self._code.num_qubits
-            self._bound = Bounds(ceil(n) + 2, ceil(n) + 2)
+            self._bound = Bounds(ceil(n) + 4, ceil(n) + 4)
         else:
             self._bound = bound
 
@@ -264,10 +264,9 @@ class AutoAtomCompiler:
             schedule_info=schedule_info,
             visit_locations=atom_visit_locations,
         )
-        if not decoder_config:
-            decoder_config = AtomDecoderConfig()
+        if decoder_config:
+            self._simulator.config = decoder_config
 
-        self._simulator.config = decoder_config
         rough_fid = self._simulator.update_simulator(
             schedule=schedule_info.full_schedule,
             locs=atom_visit_locations,
@@ -277,6 +276,6 @@ class AutoAtomCompiler:
     def update_simulate_config(self, **kwargs):
         self._simulator.config.update(**kwargs)
 
-    def decoder(self, shots: int = 1000, decoder_worker: int = 1):
+    def decoder(self, shots: int = 1000, decoder_worker: int = 4):
         assert self._simulator.circuit is not None
         return self._simulator.decode(shots=shots, decoder_worker=decoder_worker)

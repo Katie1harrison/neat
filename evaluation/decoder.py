@@ -36,12 +36,12 @@ for code_name, code_func in REGISTRY.items():
         logger.info(f"Loading schedule from {schedule_path}")
         locs = AtomLocations.from_json_file(locs_path)
         schedule = ScheduleInfo.from_json_file(schedule_path)
-        model.simulate(schedule_info=schedule, atom_visit_locations=locs)
         model.update_simulate_config(repeat_time=d)
         
         if "SurfaceCode" in code_name:
             model.update_simulate_config(matching_decode=True)
             
+        model.simulate(schedule_info=schedule, atom_visit_locations=locs)
         res = model.decoder(simulate_time)
 
         with RESULT_FILE.open("a", newline="") as f:
