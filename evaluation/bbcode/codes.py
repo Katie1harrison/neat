@@ -12,6 +12,7 @@ def register(func):
     REGISTRY[key] = func
     return func
 
+
 @register
 def BBCode_72_12_6():
     """BBCode_[[72, 12, 6]] — l=6, m=6"""

@@ -11,7 +11,11 @@ logger.remove()
 logger.add(stdout, level="INFO")
 
 for code_name in [
-    "Carbon_12_2_4",
+    "color_2d",
+    "color_3d",
+    "LDPC",
+    "C4Code",
+    "C6Code",
 ]:
 
     code = REGISTRY[code_name]()
@@ -20,12 +24,12 @@ for code_name in [
     res_folder = Path(f"res/{code_name}")
     res_folder.mkdir(parents=True, exist_ok=True)
 
-    m = AutoAtomCompiler(code=code, bound=Bounds(6, 6))
+    m = AutoAtomCompiler(code=code)
 
     lower_bound = m.compile_smt_visit(timeout=30).depth
     logger.info(f"{code_name} have minimal depth {lower_bound}")
     res = m.compile_map_with_visit(
-        timeout=3600 * 4,
+        timeout=3600 * 2,
         max_attempts=lower_bound + 4,
         min_attempts=lower_bound,
     )
