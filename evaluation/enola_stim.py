@@ -115,7 +115,8 @@ def main() -> None:
         if need_header:
             writer.writerow(["code name", "wer", "ler", "wer_std", "ler_std"])
             f.flush()
-    for code_name, code_func in REGISTRY.items():
+    for code_name in ["SurfaceCode_13", "HGP_13"]:
+        code_func = REGISTRY.get(code_name)
         process_code(code_name, code_func)
 
 

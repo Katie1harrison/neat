@@ -20,7 +20,8 @@ with RESULT_FILE.open("a", newline="") as f:
         writer.writerow(["code name", "wer", "ler", "wer_std", "ler_std"])
         f.flush()
 
-for code_name, code_func in REGISTRY.items():
+for code_name in ["SurfaceCode_13", "HGP_7", "HGP_13", "color_3d", "C4Code", "C6Code"]:
+    code_func = REGISTRY.get(code_name)
     code = code_func()
     locs_path = Path(f"res/{code_name}/locations.json")
     schedule_path = Path(f"res/{code_name}/schedule.json")
