@@ -42,7 +42,7 @@ for code_name, code_func in REGISTRY.items():
             model.update_simulate_config(matching_decode=True)
             
         model.simulate(schedule_info=schedule, atom_visit_locations=locs)
-        res = model.decoder(simulate_time)
+        res = model.decoder(simulate_time, 64)
 
         with RESULT_FILE.open("a", newline="") as f:
             writer = csv.writer(f)

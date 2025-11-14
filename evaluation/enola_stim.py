@@ -98,7 +98,7 @@ def process_code(code_name: str, code_func) -> None:
             
     model.simulate(schedule_info=schedule, atom_visit_locations=locs)
 
-    result = model.decoder(simulate_time)
+    result = model.decoder(simulate_time, 64)
     print(f"{code_name}: {result}")
     with RESULT_FILE.open("a", newline="") as f:
         writer = csv.writer(f)
