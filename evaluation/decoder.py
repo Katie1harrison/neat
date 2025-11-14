@@ -4,12 +4,12 @@ from neat.scheduler import ScheduleInfo, VisitationResult
 from loguru import logger
 from pathlib import Path
 from qiskit import qasm2
-from qldpc import codes
+from codes import REGISTRY
 import csv
 
-RESULT_FILE = Path("decoder.csv")
+RESULT_FILE = Path("decoder_neat.csv")
 res = Path("res")
-simulate_time = 100000
+simulate_time = 1_000_000
 
 # prepare CSV (write header if new)
 need_header = not RESULT_FILE.exists()
@@ -20,11 +20,10 @@ with RESULT_FILE.open("a", newline="") as f:
         writer.writerow(["code name", "wer", "ler", "wer_std", "ler_std"])
         f.flush()
 
-for d in [3, 5, 7, 9, 11, 13, 15, 17, 19, 21]:
-    code = codes.SurfaceCode(d, d)
-    folder = Path(f"{code.name}_{d}")
-    locs_path = Path(f"res/{code.name}_{d}/locations.json")
-    visit_path = Path(f"res/{code.name}_{d}/schedule.json")
+for code_name, code_func in REGISTRY.items():
+    code = code_func()
+    locs_path = Path(f"res/{code.name}/locations.json")
+    visit_path = Path(f"res/{code.name}/schedule.json")
 
     model = AutoAtomCompiler(code=code)
     _, _, d = code.get_code_params()
@@ -35,11 +34,14 @@ for d in [3, 5, 7, 9, 11, 13, 15, 17, 19, 21]:
         locs = AtomLocations.from_json_file(locs_path)
         schedule = ScheduleInfo.from_json_file(visit_path)
         model.simulate(schedule_info=schedule, atom_visit_locations=locs)
-        model.update_simulate_config(repeat_time=d * 10)
-        model.update_simulate_config(matching_decode=True)
+        model.update_simulate_config(repeat_time=d)
+        
+        if "SurfaceCode" in code.name:
+            model.update_simulate_config(matching_decode=True)
+            
         res = model.decoder(simulate_time)
 
         with RESULT_FILE.open("a", newline="") as f:
             writer = csv.writer(f)
-            writer.writerow([f"{code.name}_{d}", res[0], res[1], res[2], res[3]])
+            writer.writerow([f"{code_name}", res[0], res[1], res[2], res[3]])
             f.flush()

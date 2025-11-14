@@ -11,14 +11,13 @@ from neat.auto_atom_compiler import AutoAtomCompiler
 from neat.grid import AtomLocations
 from neat.scheduler import CodeLayout
 import csv
-logger.remove()
 
 
 Coord = Tuple[int, int]
 
 RESULT_FILE = Path("decoder_enola.csv")
 res = Path("res")
-simulate_time = 10
+simulate_time = 1_000_000
         
 def extract_layer_coords(layer_qubits: Iterable[Dict[str, Any]]) -> List[Coord]:
     """Convert list of {'x': int, 'y': int} dicts into list of (x, y) tuples."""
@@ -94,7 +93,10 @@ def process_code(code_name: str, code_func) -> None:
     schedule = visit.to_schedule(layout)
 
     # Use the same code instance to get params
-    model.update_simulate_config(repeat_time=code.get_code_params())
+    model.update_simulate_config(repeat_time=code.get_code_params()[2])
+    if "SurfaceCode" in code.name:
+            model.update_simulate_config(matching_decode=True)
+            
     model.simulate(schedule_info=schedule, atom_visit_locations=locs)
 
     result = model.decoder(simulate_time)

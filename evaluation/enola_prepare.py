@@ -40,4 +40,5 @@ for code_name, code_func in REGISTRY.items():
         qc = schedule.full_schedule.to_qc()
         qc = rewrite_circuit(qc)
         qasm2.dump(qc, qasm_path.as_posix())
-    
+    else:
+        print(f"Skipping {code_name}, schedule.json not found or qasm already exists.")
