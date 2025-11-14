@@ -247,8 +247,17 @@ class AtomLocations:
         ) -> List[List[Tuple[int, int]]]:
             return [_as_tuple_list(ancilla) for ancilla in locations]
 
+        # Determine if data_locations is single-stage or multi-stage
+        raw_data = payload["data_locations"]
+        if len(raw_data) > 0 and isinstance(raw_data[0][0], int):
+            # single-stage: List[List[int]]
+            data_locations = _as_tuple_list(raw_data)
+        else:
+            # multi-stage: List[List[List[int]]]
+            data_locations = _as_nested_tuple_list(raw_data)
+
         return cls(
-            data_locations=_as_tuple_list(payload["data_locations"]),
+            data_locations=data_locations,
             x_visit_locations=_as_nested_tuple_list(payload["x_visit_locations"]),
             z_visit_locations=_as_nested_tuple_list(payload["z_visit_locations"]),
             light=[bool(value) for value in payload["light"]],

@@ -8,8 +8,7 @@ from numpy import sqrt
 @dataclass()
 class AtomDecoderConfig:
     """Runtime parameters for :class:`StimNoiseSimulator`."""
-
-    shots: int = 1000
+    
     repeat_time: int = 1
     error_prob: float = 0.001
     error_reset: float = None

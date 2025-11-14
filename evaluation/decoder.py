@@ -22,21 +22,24 @@ with RESULT_FILE.open("a", newline="") as f:
 
 for code_name, code_func in REGISTRY.items():
     code = code_func()
-    locs_path = Path(f"res/{code.name}/locations.json")
-    visit_path = Path(f"res/{code.name}/schedule.json")
+    locs_path = Path(f"res/{code_name}/locations.json")
+    schedule_path = Path(f"res/{code_name}/schedule.json")
 
     model = AutoAtomCompiler(code=code)
     _, _, d = code.get_code_params()
     if not locs_path.exists():
         continue
     else:
-        print(code.name)
+        print(code_name)
+        logger.info(f"Processing {code_name}...")
+        logger.info(f"Loading locations from {locs_path}")
+        logger.info(f"Loading schedule from {schedule_path}")
         locs = AtomLocations.from_json_file(locs_path)
-        schedule = ScheduleInfo.from_json_file(visit_path)
+        schedule = ScheduleInfo.from_json_file(schedule_path)
         model.simulate(schedule_info=schedule, atom_visit_locations=locs)
         model.update_simulate_config(repeat_time=d)
         
-        if "SurfaceCode" in code.name:
+        if "SurfaceCode" in code_name:
             model.update_simulate_config(matching_decode=True)
             
         res = model.decoder(simulate_time)
