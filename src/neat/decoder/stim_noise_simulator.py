@@ -25,16 +25,16 @@ from neat.grid import AtomLocations
 from neat.scheduler import CodeLayout, Qubit, Schedule
 
 
-def _decode_batch(
-    syndrome_slice,
-    actual_slice,
-    check_matrix,
-    observables_matrix,
-    priors,
-):
-    """Decode a batch of shots using a fresh ``BpLsdDecoder`` instance."""
+_GLOBAL_DECODER = None
+_GLOBAL_OBS = None
 
-    bplsd = BpLsdDecoder(
+
+def _init_decoder_worker(check_matrix, observables_matrix, priors):
+    """Initializer: run once per worker process."""
+    global _GLOBAL_DECODER, _GLOBAL_OBS
+
+    _GLOBAL_OBS = observables_matrix
+    _GLOBAL_DECODER = BpLsdDecoder(
         check_matrix,
         channel_probs=priors,
         max_iter=20,
@@ -44,18 +44,31 @@ def _decode_batch(
         schedule="serial",
     )
 
+
+def _decode_batch_worker(args):
+    """Decode a batch of shots using the per-process global decoder."""
+    syndrome_slice, actual_slice = args
+
+    global _GLOBAL_DECODER, _GLOBAL_OBS
+    bplsd = _GLOBAL_DECODER
+    observables_matrix = _GLOBAL_OBS
+
     successful_decodes = 0
     successful_decodes_logical = 0
 
+    # Loop over shots in this chunk
     for i in range(syndrome_slice.shape[0]):
         corr = bplsd.decode(syndrome_slice[i])
         parity = (observables_matrix @ corr) % 2
+
+        # word success
         if (parity == actual_slice[i]).all():
             successful_decodes += 1
+
+        # logical success per observable
         successful_decodes_logical += (parity == actual_slice[i]).sum()
 
     return successful_decodes, successful_decodes_logical
-
 
 class AtomMemoryStimSimulator:
     """A simulator to simulate stim noisy circuit and decoder
@@ -339,81 +352,114 @@ class AtomMemoryStimSimulator:
             "Finished building circuit",
         )
 
-    def decode(
-        self, shots: int = 1000, decoder_worker: int = 1
-    ) -> Tuple[float, float, float, float]:
+    def decode(self, shots: int = 1000, decoder_worker: int = 1):
         if not self.circuit:
             raise ValueError("circuit is not be constructed")
 
         logger.debug(f"Decoding {shots} shots with {decoder_worker} worker")
 
         sampler = self.circuit.compile_detector_sampler()
-
         syndrome_matrix, actual_observables = sampler.sample(
-            shots=shots, separate_observables=True
+            shots=shots,
+            separate_observables=True,
         )
 
         model = self.circuit.detector_error_model()
 
+        # -----------------------------------------------------------------------
+        # Matching decoder fast path
+        # -----------------------------------------------------------------------
         if self.config.matching_decode:
             dem = self.circuit.detector_error_model(decompose_errors=True)
             MWPM = pymatching.Matching.from_detector_error_model(dem)
             pred = MWPM.decode_batch(syndrome_matrix)
+
             K = model.num_observables
-            ler = (pred ^ actual_observables).sum() / ((shots) * K)
+            ler = (pred ^ actual_observables).sum() / (shots * K)
             wer = (pred ^ actual_observables).all(axis=1).sum() / shots
+
             wer_std = sqrt(wer * (1 - wer) / shots)
             ler_std = sqrt(ler * (1 - ler) / (shots * K))
             return wer, ler, wer_std, ler_std
 
+        # -----------------------------------------------------------------------
+        # BP+LSD decoder path (parallelizable)
+        # -----------------------------------------------------------------------
         matrices = detector_error_model_to_check_matrices(
-            model, allow_undecomposed_hyperedges=True
+            model,
+            allow_undecomposed_hyperedges=True,
         )
 
         successful_decodes_word = 0
         successful_decodes_logical = 0
         K = matrices.observables_matrix.shape[0]
 
-        chunk_size = (shots + decoder_worker - 1) // decoder_worker
-        tasks = []
-        for start in range(0, shots, chunk_size):
-            end = min(start + chunk_size, shots)
-            tasks.append(
-                (
-                    syndrome_matrix[start:end],
-                    actual_observables[start:end],
+        # Decide whether to parallelize (avoid overhead for very small jobs)
+        min_shots_for_parallel = 10_000  # tune this based on timing
+        use_parallel = decoder_worker > 1 and shots >= min_shots_for_parallel
+
+        if use_parallel:
+            # ------------------ Parallel branch: ProcessPoolExecutor -------------
+            target_chunks = decoder_worker * 4  # more chunks for load balance
+            chunk_size = max(1, (shots + target_chunks - 1) // target_chunks)
+
+            chunks = []
+            for start in range(0, shots, chunk_size):
+                end = min(start + chunk_size, shots)
+                chunks.append(
+                    (
+                        syndrome_matrix[start:end],
+                        actual_observables[start:end],
+                    )
+                )
+
+            with ProcessPoolExecutor(
+                max_workers=decoder_worker,
+                initializer=_init_decoder_worker,
+                initargs=(
                     matrices.check_matrix,
                     matrices.observables_matrix,
                     matrices.priors,
-                )
-            )
-
-        if decoder_worker > 1:
-            with ProcessPoolExecutor(max_workers=decoder_worker) as executor:
-                futures = [executor.submit(_decode_batch, *task) for task in tasks]
-                for future in tqdm(
-                    futures,
-                    desc="Parallel decoding",
-                    total=len(futures),
-                    disable=True,
-                ):
-                    succ, succ_logical = future.result()
+                ),
+            ) as executor:
+                for succ, succ_logical in executor.map(_decode_batch_worker, chunks):
                     successful_decodes_word += succ
                     successful_decodes_logical += succ_logical
-        else:
-            for task in tqdm(tasks, desc="Sequential decoding", disable=True):
-                succ, succ_logical = _decode_batch(*task)
-                successful_decodes_word += succ
-                successful_decodes_logical += succ_logical
 
+        else:
+            # ------------------ Sequential branch (no process overhead) ----------
+            bplsd = BpLsdDecoder(
+                matrices.check_matrix,
+                channel_probs=matrices.priors,
+                max_iter=20,
+                lsd_order=14,
+                bp_method="product_sum",
+                lsd_method="lsd_cs",
+                schedule="serial",
+            )
+            obs = matrices.observables_matrix
+
+            for i in range(shots):
+                corr = bplsd.decode(syndrome_matrix[i])
+                parity = (obs @ corr) % 2
+
+                if (parity == actual_observables[i]).all():
+                    successful_decodes_word += 1
+
+                successful_decodes_logical += (parity == actual_observables[i]).sum()
+
+        # -----------------------------------------------------------------------
+        # Aggregate statistics
+        # -----------------------------------------------------------------------
         wer = (shots - successful_decodes_word) / shots
-        ler = ((shots) * K - successful_decodes_logical) / ((shots) * K)
+        ler = (shots * K - successful_decodes_logical) / (shots * K)
+
         logger.info("Decoded circuit: WER {:.3f}, LER {:.3f}", wer, ler)
+
         wer_std = sqrt(wer * (1 - wer) / shots)
         ler_std = sqrt(ler * (1 - ler) / (shots * K))
 
         return wer, ler, wer_std, ler_std
-
     def cal_rough_fid(self) -> float:
         rough_fid = 1
 
