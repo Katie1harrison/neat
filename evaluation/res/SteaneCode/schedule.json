@@ -5,18 +5,77 @@
         "gates": [
           {
             "control": 0,
-            "target": 11
-          },
-          {
-            "control": 1,
-            "target": 8
+            "target": 9
           },
           {
             "control": 12,
             "target": 3
           },
           {
-            "control": 7,
+            "control": 11,
+            "target": 4
+          },
+          {
+            "control": 10,
+            "target": 5
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 10
+          },
+          {
+            "control": 1,
+            "target": 12
+          },
+          {
+            "control": 2,
+            "target": 6
+          },
+          {
+            "control": 8,
+            "target": 4
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 1,
+            "target": 7
+          },
+          {
+            "control": 2,
+            "target": 8
+          },
+          {
+            "control": 11,
+            "target": 3
+          },
+          {
+            "control": 12,
+            "target": 5
+          }
+        ]
+      },
+      {
+        "gates": []
+      },
+      {
+        "gates": [
+          {
+            "control": 1,
+            "target": 8
+          },
+          {
+            "control": 10,
+            "target": 3
+          },
+          {
+            "control": 12,
             "target": 4
           },
           {
@@ -29,96 +88,34 @@
         "gates": [
           {
             "control": 0,
-            "target": 9
-          },
-          {
-            "control": 1,
             "target": 12
-          },
-          {
-            "control": 2,
-            "target": 6
-          },
-          {
-            "control": 10,
-            "target": 3
-          },
-          {
-            "control": 11,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": []
-      },
-      {
-        "gates": [
-          {
-            "control": 2,
-            "target": 12
-          },
-          {
-            "control": 10,
-            "target": 5
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 2,
-            "target": 8
-          },
-          {
-            "control": 12,
-            "target": 5
-          }
-        ]
-      },
-      {
-        "gates": []
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 12
-          },
-          {
-            "control": 1,
-            "target": 7
-          },
-          {
-            "control": 2,
-            "target": 10
-          },
-          {
-            "control": 11,
-            "target": 3
-          },
-          {
-            "control": 8,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 10
           },
           {
             "control": 1,
             "target": 11
           },
           {
-            "control": 9,
-            "target": 3
+            "control": 2,
+            "target": 10
           },
           {
-            "control": 12,
+            "control": 9,
+            "target": 3
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 11
+          },
+          {
+            "control": 2,
+            "target": 12
+          },
+          {
+            "control": 7,
             "target": 4
           },
           {
@@ -135,11 +132,7 @@
         "gates": [
           {
             "control": 0,
-            "target": 11
-          },
-          {
-            "control": 1,
-            "target": 8
+            "target": 9
           }
         ]
       },
@@ -147,7 +140,7 @@
         "gates": [
           {
             "control": 0,
-            "target": 9
+            "target": 10
           },
           {
             "control": 1,
@@ -160,18 +153,11 @@
         ]
       },
       {
-        "gates": []
-      },
-      {
         "gates": [
           {
-            "control": 2,
-            "target": 12
-          }
-        ]
-      },
-      {
-        "gates": [
+            "control": 1,
+            "target": 7
+          },
           {
             "control": 2,
             "target": 8
@@ -184,12 +170,20 @@
       {
         "gates": [
           {
+            "control": 1,
+            "target": 8
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
             "control": 0,
             "target": 12
           },
           {
             "control": 1,
-            "target": 7
+            "target": 11
           },
           {
             "control": 2,
@@ -201,11 +195,11 @@
         "gates": [
           {
             "control": 0,
-            "target": 10
+            "target": 11
           },
           {
-            "control": 1,
-            "target": 11
+            "control": 2,
+            "target": 12
           }
         ]
       }
@@ -220,7 +214,46 @@
             "target": 3
           },
           {
-            "control": 7,
+            "control": 11,
+            "target": 4
+          },
+          {
+            "control": 10,
+            "target": 5
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 8,
+            "target": 4
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 11,
+            "target": 3
+          },
+          {
+            "control": 12,
+            "target": 5
+          }
+        ]
+      },
+      {
+        "gates": []
+      },
+      {
+        "gates": [
+          {
+            "control": 10,
+            "target": 3
+          },
+          {
+            "control": 12,
             "target": 4
           },
           {
@@ -232,57 +265,15 @@
       {
         "gates": [
           {
-            "control": 10,
-            "target": 3
-          },
-          {
-            "control": 11,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": []
-      },
-      {
-        "gates": [
-          {
-            "control": 10,
-            "target": 5
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 12,
-            "target": 5
-          }
-        ]
-      },
-      {
-        "gates": []
-      },
-      {
-        "gates": [
-          {
-            "control": 11,
-            "target": 3
-          },
-          {
-            "control": 8,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
             "control": 9,
             "target": 3
-          },
+          }
+        ]
+      },
+      {
+        "gates": [
           {
-            "control": 12,
+            "control": 7,
             "target": 4
           },
           {

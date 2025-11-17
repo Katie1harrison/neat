@@ -5,31 +5,15 @@
         "gates": [
           {
             "control": 0,
-            "target": 9
-          },
-          {
-            "control": 7,
-            "target": 1
+            "target": 12
           },
           {
             "control": 10,
             "target": 2
           },
           {
-            "control": 5,
-            "target": 3
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 11
-          },
-          {
-            "control": 6,
-            "target": 2
+            "control": 11,
+            "target": 4
           }
         ]
       },
@@ -40,32 +24,12 @@
             "target": 5
           },
           {
+            "control": 6,
+            "target": 1
+          },
+          {
             "control": 9,
-            "target": 2
-          },
-          {
-            "control": 7,
             "target": 3
-          },
-          {
-            "control": 10,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 6
-          },
-          {
-            "control": 11,
-            "target": 3
-          },
-          {
-            "control": 12,
-            "target": 4
           }
         ]
       },
@@ -84,7 +48,23 @@
             "target": 2
           },
           {
-            "control": 9,
+            "control": 11,
+            "target": 3
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 6
+          },
+          {
+            "control": 5,
+            "target": 3
+          },
+          {
+            "control": 10,
             "target": 4
           }
         ]
@@ -93,10 +73,46 @@
         "gates": [
           {
             "control": 0,
-            "target": 12
+            "target": 8
           },
           {
             "control": 6,
+            "target": 2
+          },
+          {
+            "control": 7,
+            "target": 3
+          },
+          {
+            "control": 12,
+            "target": 4
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 11
+          },
+          {
+            "control": 7,
+            "target": 1
+          },
+          {
+            "control": 9,
+            "target": 2
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 9
+          },
+          {
+            "control": 5,
             "target": 1
           }
         ]
@@ -108,23 +124,7 @@
             "target": 10
           },
           {
-            "control": 5,
-            "target": 1
-          },
-          {
             "control": 9,
-            "target": 3
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 8
-          },
-          {
-            "control": 11,
             "target": 4
           }
         ]
@@ -137,15 +137,7 @@
         "gates": [
           {
             "control": 0,
-            "target": 9
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 11
+            "target": 12
           }
         ]
       },
@@ -161,14 +153,6 @@
         "gates": [
           {
             "control": 0,
-            "target": 6
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
             "target": 7
           }
         ]
@@ -177,15 +161,7 @@
         "gates": [
           {
             "control": 0,
-            "target": 12
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 0,
-            "target": 10
+            "target": 6
           }
         ]
       },
@@ -196,6 +172,30 @@
             "target": 8
           }
         ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 11
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 9
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 10
+          }
+        ]
       }
     ]
   },
@@ -204,16 +204,12 @@
       {
         "gates": [
           {
-            "control": 7,
-            "target": 1
-          },
-          {
             "control": 10,
             "target": 2
           },
           {
-            "control": 5,
-            "target": 3
+            "control": 11,
+            "target": 4
           }
         ]
       },
@@ -221,35 +217,11 @@
         "gates": [
           {
             "control": 6,
-            "target": 2
-          }
-        ]
-      },
-      {
-        "gates": [
+            "target": 1
+          },
           {
             "control": 9,
-            "target": 2
-          },
-          {
-            "control": 7,
             "target": 3
-          },
-          {
-            "control": 10,
-            "target": 4
-          }
-        ]
-      },
-      {
-        "gates": [
-          {
-            "control": 11,
-            "target": 3
-          },
-          {
-            "control": 12,
-            "target": 4
           }
         ]
       },
@@ -264,7 +236,19 @@
             "target": 2
           },
           {
-            "control": 9,
+            "control": 11,
+            "target": 3
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 5,
+            "target": 3
+          },
+          {
+            "control": 10,
             "target": 4
           }
         ]
@@ -273,7 +257,27 @@
         "gates": [
           {
             "control": 6,
+            "target": 2
+          },
+          {
+            "control": 7,
+            "target": 3
+          },
+          {
+            "control": 12,
+            "target": 4
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 7,
             "target": 1
+          },
+          {
+            "control": 9,
+            "target": 2
           }
         ]
       },
@@ -282,17 +286,13 @@
           {
             "control": 5,
             "target": 1
-          },
-          {
-            "control": 9,
-            "target": 3
           }
         ]
       },
       {
         "gates": [
           {
-            "control": 11,
+            "control": 9,
             "target": 4
           }
         ]
