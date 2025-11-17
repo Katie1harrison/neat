@@ -5,7 +5,6 @@ from codes import REGISTRY
 from loguru import logger
 
 from neat.auto_atom_compiler import AutoAtomCompiler
-from neat.grid import Bounds
 
 logger.remove()
 logger.add(stdout, level="INFO")

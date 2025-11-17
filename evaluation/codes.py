@@ -43,7 +43,7 @@ def Shor():
 
 for d in [3, 5, 7, 9, 11, 13, 15, 17, 19]:
     REGISTRY[f"SurfaceCode_{d}"] = lambda d=d: codes.SurfaceCode(d, d)
-    
+
     # hypergraph product code
     REGISTRY[f"HGP_{d}"] = lambda d=d: HGPCode(RepetitionCode(d), RepetitionCode(d))
 
@@ -61,6 +61,7 @@ def color_3d() -> CSSCode:
         ]
     )
     return codes.CSSCode(code_x=H_x, code_z=H_z)
+
 
 @register
 def C4Code():

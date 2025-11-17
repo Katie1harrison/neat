@@ -18,13 +18,16 @@ logger.remove()
 RESULT_FILE = Path("decoder_enola.csv")
 res = Path("res")
 simulate_time = 1_000_000
-        
+
+
 def extract_layer_coords(layer_qubits: Iterable[Dict[str, Any]]) -> List[Coord]:
     """Convert list of {'x': int, 'y': int} dicts into list of (x, y) tuples."""
     return [(loc["x"], loc["y"]) for loc in layer_qubits]
 
 
-def parse_qubit_loc(layout: CodeLayout, qubit_locs: List[Coord]) -> Tuple[List[Coord], List[Coord], List[Coord]]:
+def parse_qubit_loc(
+    layout: CodeLayout, qubit_locs: List[Coord]
+) -> Tuple[List[Coord], List[Coord], List[Coord]]:
     """Split a full qubit location list into data / X ancilla / Z ancilla locations."""
     data_locs: List[Coord] = []
     x_locs: List[Coord] = []
@@ -92,14 +95,14 @@ def process_code(code_name: str, code_func) -> None:
     schedule = visit.to_schedule(layout)
 
     # Use the same code instance to get params
-    move_edges = [locs.moved_edges(t) for t in range(locs.stage_num-1)]
+    move_edges = [locs.moved_edges(t) for t in range(locs.stage_num - 1)]
     move_times = sum([1 for edges in move_edges if len(edges) > 0])
     total_distance = sum([edge.distance() for edges in move_edges for edge in edges])
     print(f"{code_name} & {move_times} & {total_distance} \\\\")
     model.update_simulate_config(repeat_time=code.get_code_params()[2])
     if "SurfaceCode" in code.name:
-            model.update_simulate_config(matching_decode=True)
-            
+        model.update_simulate_config(matching_decode=True)
+
     model.simulate(schedule_info=schedule, atom_visit_locations=locs)
 
     result = model.decoder(simulate_time, 64)

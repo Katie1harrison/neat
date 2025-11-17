@@ -1,9 +1,8 @@
 from neat.auto_atom_compiler import AutoAtomCompiler
-from neat.grid import Bounds, AtomLocations
-from neat.scheduler import ScheduleInfo, VisitationResult
+from neat.grid import AtomLocations
+from neat.scheduler import ScheduleInfo
 from loguru import logger
 from pathlib import Path
-from qiskit import qasm2
 from codes import REGISTRY
 import csv
 
@@ -38,10 +37,10 @@ for code_name in ["SurfaceCode_13", "HGP_7", "HGP_13", "color_3d", "C4Code", "C6
         locs = AtomLocations.from_json_file(locs_path)
         schedule = ScheduleInfo.from_json_file(schedule_path)
         model.update_simulate_config(repeat_time=d)
-        
+
         if "SurfaceCode" in code_name:
             model.update_simulate_config(matching_decode=True)
-            
+
         model.simulate(schedule_info=schedule, atom_visit_locations=locs)
         res = model.decoder(simulate_time, 64)
 
