@@ -10,13 +10,7 @@ from neat.grid import Bounds
 logger.remove()
 logger.add(stdout, level="INFO")
 
-for code_name in [
-    "color_2d",
-    "color_3d",
-    "LDPC",
-    "C4Code",
-    "C6Code",
-]:
+for code_name in REGISTRY.keys():
 
     code = REGISTRY[code_name]()
     para = code.get_code_params()
@@ -36,5 +30,5 @@ for code_name in [
     print(res)
 
     if res:
-        res[0].to_json_file(Path(res_folder / "visit.json"))
-        res[1].to_json_file(Path(res_folder / "schedule.json"))
+        res[0].to_json_file(Path(res_folder / "schedule.json"))
+        res[1].to_json_file(Path(res_folder / "locations.json"))
