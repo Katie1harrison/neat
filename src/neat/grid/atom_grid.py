@@ -119,13 +119,13 @@ class AtomLocations:
 
     def min_bound(self) -> Bounds:
         xs = (
-            [loc[0] for loc in self.data_locations]
+            [loc[0] for locs in self.data_locations for loc in locs]
             + [loc[0] for locs in self.x_visit_locations for loc in locs]
             + [loc[0] for locs in self.z_visit_locations for loc in locs]
         )
 
         ys = (
-            [loc[1] for loc in self.data_locations]
+            [loc[1] for locs in self.data_locations for loc in locs]
             + [loc[1] for locs in self.x_visit_locations for loc in locs]
             + [loc[1] for locs in self.z_visit_locations for loc in locs]
         )
