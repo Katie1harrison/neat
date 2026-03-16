@@ -2,22 +2,24 @@
 
 from qldpc import codes
 
-from qec.auto_compiler import AutoCompiler
-from qec.decoder import DecoderConfig, StimNoiseSimulator
+from neat.auto_atom_compiler import AutoAtomCompiler
+from neat.decoder import AtomDecoderConfig, AtomMemoryStimSimulator
 
 
 def test_simulator_returns_error_rates() -> None:
     """StimNoiseSimulator should return finite error rates."""
 
     code = codes.SurfaceCode(3, 3)
-    compiler = AutoCompiler(code)
-    schedule_info = compiler.compile_naive()
+    compiler = AutoAtomCompiler(code)
+    schedule_info, locs = compiler.compile_map_with_visit()
 
-    simulator = StimNoiseSimulator(
-        compiler.layout, code.get_logical_ops(), DecoderConfig(shots=10)
+    simulator = AtomMemoryStimSimulator(
+        compiler.layout,
+        code.get_logical_ops(),
+        AtomDecoderConfig(shots=10),
     )
-    wer, ler = simulator.simulate(schedule_info.full_schedule)
-
+    simulator.update_simulator(schedule_info.full_schedule, locs)
+    wer, ler, _, _ = simulator.decode(10)
     print(f"wer:{wer}, ler:{ler}")
     assert 0.0 <= wer <= 1.0
     assert 0.0 <= ler <= 1.0

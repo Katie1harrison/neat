@@ -1,0 +1,254 @@
+{
+  "full_schedule": {
+    "layers": [
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 8
+          },
+          {
+            "control": 1,
+            "target": 10
+          },
+          {
+            "control": 3,
+            "target": 12
+          },
+          {
+            "control": 9,
+            "target": 5
+          },
+          {
+            "control": 11,
+            "target": 6
+          },
+          {
+            "control": 15,
+            "target": 7
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 9
+          },
+          {
+            "control": 2,
+            "target": 11
+          },
+          {
+            "control": 3,
+            "target": 13
+          },
+          {
+            "control": 10,
+            "target": 5
+          },
+          {
+            "control": 12,
+            "target": 6
+          },
+          {
+            "control": 16,
+            "target": 7
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 11
+          },
+          {
+            "control": 1,
+            "target": 13
+          },
+          {
+            "control": 3,
+            "target": 15
+          },
+          {
+            "control": 8,
+            "target": 4
+          },
+          {
+            "control": 12,
+            "target": 5
+          },
+          {
+            "control": 14,
+            "target": 6
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 12
+          },
+          {
+            "control": 2,
+            "target": 14
+          },
+          {
+            "control": 3,
+            "target": 16
+          },
+          {
+            "control": 9,
+            "target": 4
+          },
+          {
+            "control": 13,
+            "target": 5
+          },
+          {
+            "control": 15,
+            "target": 6
+          }
+        ]
+      }
+    ]
+  },
+  "x_schedule": {
+    "layers": [
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 8
+          },
+          {
+            "control": 1,
+            "target": 10
+          },
+          {
+            "control": 3,
+            "target": 12
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 9
+          },
+          {
+            "control": 2,
+            "target": 11
+          },
+          {
+            "control": 3,
+            "target": 13
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 11
+          },
+          {
+            "control": 1,
+            "target": 13
+          },
+          {
+            "control": 3,
+            "target": 15
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 0,
+            "target": 12
+          },
+          {
+            "control": 2,
+            "target": 14
+          },
+          {
+            "control": 3,
+            "target": 16
+          }
+        ]
+      }
+    ]
+  },
+  "z_schedule": {
+    "layers": [
+      {
+        "gates": [
+          {
+            "control": 9,
+            "target": 5
+          },
+          {
+            "control": 11,
+            "target": 6
+          },
+          {
+            "control": 15,
+            "target": 7
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 10,
+            "target": 5
+          },
+          {
+            "control": 12,
+            "target": 6
+          },
+          {
+            "control": 16,
+            "target": 7
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 8,
+            "target": 4
+          },
+          {
+            "control": 12,
+            "target": 5
+          },
+          {
+            "control": 14,
+            "target": 6
+          }
+        ]
+      },
+      {
+        "gates": [
+          {
+            "control": 9,
+            "target": 4
+          },
+          {
+            "control": 13,
+            "target": 5
+          },
+          {
+            "control": 15,
+            "target": 6
+          }
+        ]
+      }
+    ]
+  }
+}
