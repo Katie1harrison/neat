@@ -6,22 +6,20 @@ from loguru import logger
 from qldpc import codes
 from sympy import symbols
 
-from qec.auto_compiler import AutoCompiler
+from neat.auto_atom_compiler import AutoAtomCompiler
 
 if __name__ == "__main__":
     # qecc = hgp_code
     logger.remove()
     logger.add(sink=f"logs/{datetime.now()}.log", level="DEBUG")
 
-    x, y = symbols("x y")
-    poly_a = x + 1 + y**2
-    poly_b = y + 1 + x**2
-    l, m = 3, 3
-    qecc = codes.BBCode(orders=(l, m), poly_a=poly_a, poly_b=poly_b)
+    qecc = codes.SurfaceCode(3, 3)
 
-    compiler = AutoCompiler(qecc)
-    res = compiler.compile_naive()
-
-    wer, ler = compiler.decoder(res)
+    compiler = AutoAtomCompiler(qecc)
+    schedule,locs = compiler.compile_map_with_visit()
+    compiler.simulate(schedule,locs)
+    
+    compiler.update_simulate_config(matching_decode=True)
+    wer, ler, _, _ = compiler.decoder()
     print("WER:", wer)
     print("LER:", ler)
