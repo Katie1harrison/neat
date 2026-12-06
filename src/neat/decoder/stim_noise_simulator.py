@@ -70,6 +70,7 @@ def _decode_batch_worker(args):
 
     return successful_decodes, successful_decodes_logical
 
+
 class AtomMemoryStimSimulator:
     """A simulator to simulate stim noisy circuit and decoder
     to protect memory logic state|0>"""
@@ -364,7 +365,37 @@ class AtomMemoryStimSimulator:
             separate_observables=True,
         )
 
+        if detector_output is not None:
+            coordinates = self.circuit.get_detector_coordinates()
+
+            np.savez_compressed(
+                detector_output,
+                detectors=syndrome_matrix,
+                coordinates=np.array(
+                    [coordinates[i] for i in range(syndrome_matrix.shape[1])]
+                ),
+                actual_observables=actual_observables,
+            )
+
+        # print("Syndrome matrix shape:", syndrome_matrix.shape)
+        # print("Syndrome matrix type:", syndrome_matrix.dtype)
+        # print("First five shots:")
+        # print(syndrome_matrix[:5])
+
+        print("Total detector events:", syndrome_matrix.sum())
+
+        print("Events per detector:")
+        print(syndrome_matrix.sum(axis=0))
+
+        print("Shots containing detector events:")
+        print(syndrome_matrix.any(axis=1).sum())
+
         model = self.circuit.detector_error_model()
+
+        print("Detector coordinates:")
+
+        for detector_id, coords in self.circuit.get_detector_coordinates().items():
+            print(detector_id, coords)
 
         # -----------------------------------------------------------------------
         # Matching decoder fast path
@@ -460,6 +491,7 @@ class AtomMemoryStimSimulator:
         ler_std = sqrt(ler * (1 - ler) / (shots * K))
 
         return wer, ler, wer_std, ler_std
+
     def cal_rough_fid(self) -> float:
         rough_fid = 1
 
@@ -472,7 +504,6 @@ class AtomMemoryStimSimulator:
         whole_time = 0
 
         for t in range(self.locs.stage_num):
-
             if self.locs.light[t]:
                 # 2q gate
                 layer = self.schedule[t]

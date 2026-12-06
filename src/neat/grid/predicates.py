@@ -139,27 +139,6 @@ class NoStrictCrossing(EdgePairPredicate):
                 [case_eq.Not(), case_lt.Not(), case_gt.Not()]
             ).OnlyEnforceIf(valid.Not())
 
-            # # Case 1: both equal
-            # model.Add(a == b).OnlyEnforceIf(case_eq)
-            # model.Add(a_ == b_).OnlyEnforceIf(case_eq)
-            # model.AddBoolOr([a != b, a_ != b_]).OnlyEnforceIf(case_eq.Not())
-
-            # # Case 2: both less than
-            # model.Add(a < b).OnlyEnforceIf(case_lt)
-            # model.Add(a_ < b_).OnlyEnforceIf(case_lt)
-            # model.AddBoolOr([a >= b, a_ >= b_]).OnlyEnforceIf(case_lt.Not())
-
-            # # Case 3: both greater than
-            # model.Add(a > b).OnlyEnforceIf(case_gt)
-            # model.Add(a_ > b_).OnlyEnforceIf(case_gt)
-            # model.AddBoolOr([a <= b, a_ <= b_]).OnlyEnforceIf(case_gt.Not())
-
-            # # valid iff at least one case holds
-            # model.AddBoolOr([case_eq, case_lt, case_gt]).OnlyEnforceIf(valid)
-            # model.AddBoolAnd(
-            #     [case_eq.Not(), case_lt.Not(), case_gt.Not()]
-            # ).OnlyEnforceIf(valid.Not())
-
             return valid
 
         x_valid = check_dimension(x0, x0_, x1, x1_)
