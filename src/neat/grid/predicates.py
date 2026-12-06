@@ -97,6 +97,13 @@ class NoStrictCrossing(EdgePairPredicate):
             must match relationship between (a_,b_)
             Using a more compact encoding with fewer intermediate variables.
             """
+
+            def reify(condition, negated_condition):
+                result = model.NewBoolVar("")
+                model.Add(condition).OnlyEnforceIf(result)
+                model.Add(negated_condition).OnlyEnforceIf(result.Not())
+                return result
+
             valid = model.NewBoolVar("")
 
             # Approach: Use implications directly without storing all comparisons
@@ -111,25 +118,47 @@ class NoStrictCrossing(EdgePairPredicate):
             case_gt = model.NewBoolVar("")
 
             # Case 1: both equal
-            model.Add(a == b).OnlyEnforceIf(case_eq)
-            model.Add(a_ == b_).OnlyEnforceIf(case_eq)
-            model.AddBoolOr([a != b, a_ != b_]).OnlyEnforceIf(case_eq.Not())
+            eq1 = reify(a == b, a != b)
+            eq2 = reify(a_ == b_, a_ != b_)
+            model.AddMultiplicationEquality(case_eq, [eq1, eq2])
 
             # Case 2: both less than
-            model.Add(a < b).OnlyEnforceIf(case_lt)
-            model.Add(a_ < b_).OnlyEnforceIf(case_lt)
-            model.AddBoolOr([a >= b, a_ >= b_]).OnlyEnforceIf(case_lt.Not())
+            lt1 = reify(a < b, a >= b)
+            lt2 = reify(a_ < b_, a_ >= b_)
+            model.AddMultiplicationEquality(case_lt, [lt1, lt2])
 
             # Case 3: both greater than
-            model.Add(a > b).OnlyEnforceIf(case_gt)
-            model.Add(a_ > b_).OnlyEnforceIf(case_gt)
-            model.AddBoolOr([a <= b, a_ <= b_]).OnlyEnforceIf(case_gt.Not())
+            gt1 = reify(a > b, a <= b)
+            gt2 = reify(a_ > b_, a_ <= b_)
+            model.AddMultiplicationEquality(case_gt, [gt1, gt2])
 
-            # valid iff at least one case holds
+            # Valid iff at least one case holds
             model.AddBoolOr([case_eq, case_lt, case_gt]).OnlyEnforceIf(valid)
+
             model.AddBoolAnd(
                 [case_eq.Not(), case_lt.Not(), case_gt.Not()]
             ).OnlyEnforceIf(valid.Not())
+
+            # # Case 1: both equal
+            # model.Add(a == b).OnlyEnforceIf(case_eq)
+            # model.Add(a_ == b_).OnlyEnforceIf(case_eq)
+            # model.AddBoolOr([a != b, a_ != b_]).OnlyEnforceIf(case_eq.Not())
+
+            # # Case 2: both less than
+            # model.Add(a < b).OnlyEnforceIf(case_lt)
+            # model.Add(a_ < b_).OnlyEnforceIf(case_lt)
+            # model.AddBoolOr([a >= b, a_ >= b_]).OnlyEnforceIf(case_lt.Not())
+
+            # # Case 3: both greater than
+            # model.Add(a > b).OnlyEnforceIf(case_gt)
+            # model.Add(a_ > b_).OnlyEnforceIf(case_gt)
+            # model.AddBoolOr([a <= b, a_ <= b_]).OnlyEnforceIf(case_gt.Not())
+
+            # # valid iff at least one case holds
+            # model.AddBoolOr([case_eq, case_lt, case_gt]).OnlyEnforceIf(valid)
+            # model.AddBoolAnd(
+            #     [case_eq.Not(), case_lt.Not(), case_gt.Not()]
+            # ).OnlyEnforceIf(valid.Not())
 
             return valid
 
