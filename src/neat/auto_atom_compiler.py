@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from functools import cached_property
 from math import ceil
+
 from typing import List
 
 import numpy as np

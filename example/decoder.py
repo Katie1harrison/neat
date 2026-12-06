@@ -1,5 +1,6 @@
 # Automated Syndrome Measurement Circuit Compiler
-
+from neat.grid import AtomLocations
+from neat.scheduler import ScheduleInfo
 import argparse
 import json
 from datetime import datetime
@@ -17,6 +18,13 @@ if __name__ == "__main__":
     # Command-line arguments
     parser = argparse.ArgumentParser()
     parser.add_argument("--save", action="store_true", help="Save experimental data")
+    parser.add_argument(
+        "--load-run",
+        type=Path,
+        default=None,
+        help="Load a previously compiled schedule and atom locations",
+    )
+
     args = parser.parse_args()
 
     # Experiment parameters
@@ -42,7 +50,16 @@ if __name__ == "__main__":
     qecc = codes.SurfaceCode(distance, distance)
     compiler = AutoAtomCompiler(qecc)
 
-    schedule, locs = compiler.compile_map_with_visit()
+    if args.load_run is not None:
+        schedule = ScheduleInfo.from_json_file(args.load_run / "schedule.json")
+
+        locs = AtomLocations.from_json_file(args.load_run / "locations.json")
+
+        print(f"Loaded compilation from: {args.load_run}")
+
+    else:
+        print("Generating new compilation...")
+        schedule, locs = compiler.compile_map_with_visit()
 
     # Save compilation and configuration
     if args.save:
@@ -53,6 +70,11 @@ if __name__ == "__main__":
             json.dump(
                 {
                     "distance": distance,
+                    "source_run": (
+                        str(args.load_run.resolve())
+                        if args.load_run is not None
+                        else None
+                    ),
                     "shots": shots,
                     "num_runs": num_runs,
                     "decoder_config": asdict(config),

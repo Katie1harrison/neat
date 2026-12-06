@@ -6,6 +6,7 @@ from concurrent.futures import ProcessPoolExecutor
 from math import exp
 from typing import List, Optional, Tuple
 
+import numpy as np
 from beliefmatching import detector_error_model_to_check_matrices
 import pymatching
 from galois import FieldArray
