@@ -16,7 +16,7 @@ def test_simulator_returns_error_rates() -> None:
     simulator = AtomMemoryStimSimulator(
         compiler.layout,
         code.get_logical_ops(),
-        AtomDecoderConfig(shots=10),
+        AtomDecoderConfig(),
     )
     simulator.update_simulator(schedule_info.full_schedule, locs)
     wer, ler, _, _ = simulator.decode(10)
