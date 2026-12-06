@@ -353,7 +353,7 @@ class AtomMemoryStimSimulator:
             "Finished building circuit",
         )
 
-    def decode(self, shots: int = 1000, decoder_worker: int = 1):
+    def decode(self, shots: int = 1000, decoder_worker: int = 1, detector_output=None):
         if not self.circuit:
             raise ValueError("circuit is not be constructed")
 

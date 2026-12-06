@@ -276,6 +276,8 @@ class AutoAtomCompiler:
     def update_simulate_config(self, **kwargs):
         self._simulator.config.update(**kwargs)
 
-    def decoder(self, shots: int = 1000, decoder_worker: int = 4):
+    def decoder(self, shots: int = 1000, decoder_worker: int = 4, detector_output=None):
         assert self._simulator.circuit is not None
-        return self._simulator.decode(shots=shots, decoder_worker=decoder_worker)
+        return self._simulator.decode(
+            shots=shots, decoder_worker=decoder_worker, detector_output=detector_output
+        )

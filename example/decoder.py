@@ -1,21 +1,22 @@
 # Automated Syndrome Measurement Circuit Compiler
 
-from datetime import datetime
 import argparse
 import json
+from datetime import datetime
 from pathlib import Path
 from dataclasses import asdict
 
 from loguru import logger
 from qldpc import codes
-from sympy import symbols
 
 from neat.auto_atom_compiler import AutoAtomCompiler
+from neat.decoder import AtomDecoderConfig
+
 
 if __name__ == "__main__":
     # Command-line arguments
     parser = argparse.ArgumentParser()
-    parser.add_argument("--save", action="store_true")
+    parser.add_argument("--save", action="store_true", help="Save experimental data")
     args = parser.parse_args()
 
     # Experiment parameters
@@ -25,8 +26,9 @@ if __name__ == "__main__":
 
     config = AtomDecoderConfig(matching_decode=True)
 
-    # qecc = hgp_code
+    # Set up logging and experiment directory
     logger.remove()
+
     if args.save:
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
 
@@ -36,10 +38,12 @@ if __name__ == "__main__":
 
         logger.add(run_dir / "execution.log", level="INFO")
 
+    # Compile surface code
     qecc = codes.SurfaceCode(distance, distance)
-
     compiler = AutoAtomCompiler(qecc)
+
     schedule, locs = compiler.compile_map_with_visit()
+
     # Save compilation and configuration
     if args.save:
         schedule.to_json_file(run_dir / "schedule.json")
@@ -63,7 +67,9 @@ if __name__ == "__main__":
 
     results = []
 
+    # Decode the same compiled circuit multiple times
     for i in range(num_runs):
+        # Optional detector data output
         detector_output = run_dir / f"detectors_run_{i + 1}.npz" if args.save else None
 
         wer, ler, wer_std, ler_std = compiler.decoder(
@@ -71,9 +77,39 @@ if __name__ == "__main__":
             detector_output=detector_output,
         )
 
+        print(f"\nRun {i + 1}:")
+        print("WER:", wer)
+        print("LER:", ler)
+        print("LER Std:", ler_std)
+
+        results.append(
+            {
+                "run": i + 1,
+                "wer": float(wer),
+                "ler": float(ler),
+                "wer_std": float(wer_std),
+                "ler_std": float(ler_std),
+            }
+        )
+
+    # Calculate average error rates
+    mean_ler = sum(r["ler"] for r in results) / num_runs
+    mean_wer = sum(r["wer"] for r in results) / num_runs
+
+    print(f"\nMean LER: {mean_ler:.6f}")
+    print(f"Mean WER: {mean_wer:.6f}")
+
     # Save simulation results
     if args.save:
         with open(run_dir / "results.json", "w") as f:
-            json.dump(results, f, indent=4)
+            json.dump(
+                {
+                    "mean_ler": mean_ler,
+                    "mean_wer": mean_wer,
+                    "individual_runs": results,
+                },
+                f,
+                indent=4,
+            )
 
-        print(f"Results saved to: {run_dir}")
+        print(f"\nResults saved to: {run_dir}")
