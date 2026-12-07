@@ -44,6 +44,7 @@ if __name__ == "__main__":
     parser.add_argument("--amplification-depth", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--distance", type=int, default=3)
+    parser.add_argument("--background-batches", type=int, default=0)
 
     args = parser.parse_args()
 
@@ -54,6 +55,9 @@ if __name__ == "__main__":
 
     if args.probe_strength <= 0 or args.shots < 2:
         parser.error("Invalid probe strength or shot count")
+
+    if args.background_batches < 0:
+        parser.error("Background batches cannot be negative")
 
     if args.eval_runs < 1 or args.iterations < 1:
         parser.error("Evaluation runs and iterations must be positive")
@@ -228,6 +232,42 @@ if __name__ == "__main__":
     for iteration in range(1, args.iterations + 1):
         print(f"\n===== ITERATION {iteration} =====")
 
+        # Ordinary operations between calibrations
+        background_batches = []
+
+        for i in range(args.background_batches):
+            batch = run_batch(
+                applied_controls,
+                run_dir / f"background_{iteration}_{i}.npz",
+            )
+
+            background_batches.append(batch)
+
+        # Uncalibrated baseline
+        if args.no_calibration:
+            for i in range(2 * len(parameter_names)):
+                batch = run_batch(
+                    applied_controls,
+                    run_dir / f"baseline_{iteration}_{i}.npz",
+                )
+
+                background_batches.append(batch)
+
+            evaluation = evaluate_controls(
+                applied_controls,
+                f"iteration_{iteration}",
+            )
+
+            history.append(
+                {
+                    "iteration": iteration,
+                    "background_batches": background_batches,
+                    **evaluation,
+                }
+            )
+
+            continue
+
         if args.no_calibration:
             # Run ordinary operations instead of calibration probes
             background_batches = []
@@ -341,6 +381,7 @@ if __name__ == "__main__":
                 "update_time": update_time,
                 "error_before_update": error_before_update,
                 "error_after_update": error_after_update,
+                "background_batches": background_batches,
                 **evaluation,
             }
         )
@@ -357,7 +398,11 @@ if __name__ == "__main__":
 
     total_probe_shots = 0 if args.no_calibration else calibration_shots
 
-    total_background_shots = calibration_shots if args.no_calibration else 0
+    total_background_shots = sum(
+        batch.get("shots", shots)
+        for entry in history
+        for batch in entry.get("background_batches", [])
+    )
 
     total_eval_shots = (args.iterations + 1) * args.eval_runs * shots
 
@@ -371,6 +416,41 @@ if __name__ == "__main__":
     )
 
     total_duration = clock.elapsed_time - args.drift_time
+
+    initial_eval_duration = history[0]["end_time"] - history[0]["start_time"]
+
+    overall_duty_cycle = probe_acquisition_time / total_duration
+
+    recurring_duration = total_duration - initial_eval_duration
+
+    recurring_duty_cycle = (
+        probe_acquisition_time / recurring_duration if recurring_duration > 0 else 0.0
+    )
+
+    # Collect all unperturbed execution batches
+    normal_batches = []
+
+    for entry in history:
+        normal_batches.extend(entry.get("background_batches", []))
+        normal_batches.extend(entry.get("evaluation_batches", []))
+
+    normal_duration = sum(batch["batch_duration"] for batch in normal_batches)
+
+    mean_normal_physical_error = (
+        sum(
+            batch["physical_error"] * batch["batch_duration"]
+            for batch in normal_batches
+        )
+        / normal_duration
+    )
+
+    baseline_error = config.coupled_rydberg_model.baseline_error
+
+    mean_excess_physical_error = mean_normal_physical_error - baseline_error
+
+    mean_normal_ler = sum(
+        batch["ler"] * batch.get("shots", shots) for batch in normal_batches
+    ) / sum(batch.get("shots", shots) for batch in normal_batches)
 
     print("\n===== CALIBRATION SUMMARY =====")
 
@@ -397,6 +477,14 @@ if __name__ == "__main__":
     print("Amplification depth:", depth)
     print("Probe acquisition time:", probe_acquisition_time)
     print("Total modeled duration:", total_duration)
+    print("Background batches per iteration:", args.background_batches)
+    print("Overall duty cycle:", overall_duty_cycle)
+    print("Recurring duty cycle:", recurring_duty_cycle)
+
+    print("Normal execution duration:", normal_duration)
+    print("Mean normal physical error:", mean_normal_physical_error)
+    print("Mean excess physical error (ppm):", mean_excess_physical_error * 1e6)
+    print("Mean normal LER:", mean_normal_ler)
 
     if args.save:
         with open(run_dir / "results.json", "w") as f:
@@ -432,6 +520,13 @@ if __name__ == "__main__":
                     "amplification_depth": depth,
                     "probe_acquisition_time": probe_acquisition_time,
                     "total_modeled_duration": total_duration,
+                    "background_batches_per_iteration": args.background_batches,
+                    "overall_duty_cycle": overall_duty_cycle,
+                    "recurring_duty_cycle": recurring_duty_cycle,
+                    "normal_duration": normal_duration,
+                    "mean_normal_physical_error": mean_normal_physical_error,
+                    "mean_excess_physical_error": mean_excess_physical_error,
+                    "mean_normal_ler": mean_normal_ler,
                 },
                 f,
                 indent=4,
