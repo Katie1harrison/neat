@@ -172,6 +172,15 @@ class AtomMemoryStimSimulator:
                 circuit.append("CX", active_qubits)
                 circuit.append("DEPOLARIZE2", active_qubits, self.config.error_2q)
 
+                # Spectator Rydberg excitation errors
+                if idle_qubits:
+                    circuit.append(
+                        "DEPOLARIZE1",
+                        sorted(idle_qubits),
+                        self.config.error_exec,
+                    )
+                ######
+
                 apply_idle(self.config.time_2q, self.layout.all_qubits)
                 circuit.append("TICK")
 
