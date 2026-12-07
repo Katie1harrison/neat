@@ -13,6 +13,7 @@ from qldpc import codes
 from neat.auto_atom_compiler import AutoAtomCompiler
 from neat.decoder import AtomDecoderConfig
 
+from neat.calibration.rydberg_error_model import RydbergErrorModel
 
 if __name__ == "__main__":
     # Command-line arguments
@@ -24,6 +25,8 @@ if __name__ == "__main__":
         default=None,
         help="Load a previously compiled schedule and atom locations",
     )
+    parser.add_argument("--applied-control", type=float, default=0.0)
+    parser.add_argument("--optimal-control", type=float, default=0.0)
 
     args = parser.parse_args()
 
@@ -33,6 +36,12 @@ if __name__ == "__main__":
     num_runs = 5
 
     config = AtomDecoderConfig(matching_decode=True)
+
+    config.rydberg_model = RydbergErrorModel(
+        baseline_error=config.error_2q,
+        applied_control=args.applied_control,
+        optimal_control=args.optimal_control,
+    )
 
     # Set up logging and experiment directory
     logger.remove()
@@ -84,6 +93,9 @@ if __name__ == "__main__":
                 indent=4,
             )
 
+    print("Applied control:", config.rydberg_model.applied_control)
+    print("Optimal control:", config.rydberg_model.optimal_control)
+    print("Effective 2q error:", config.rydberg_model.two_qubit_error())
     # Build simulation circuit
     compiler.simulate(schedule, locs, decoder_config=config)
 

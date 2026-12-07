@@ -1,19 +1,20 @@
 """Configuration utilities for the Stim-based decoder."""
 
 from dataclasses import dataclass, fields
-
+from neat.calibration.rydberg_error_model import RydbergErrorModel
 from numpy import sqrt
 
 
 @dataclass()
 class AtomDecoderConfig:
     """Runtime parameters for :class:`StimNoiseSimulator`."""
-    
+
     repeat_time: int = 1
     error_prob: float = 0.001
     error_reset: float = None
     error_measure: float = None
     error_2q: float = 1 - 0.997
+    rydberg_model: RydbergErrorModel | None = None
     error_transfer: float = 1 - 0.999
     error_exec: float = 1 - 0.9975
     time_2q: float = 360 * 1e-9  # s

@@ -129,6 +129,12 @@ class AtomMemoryStimSimulator:
         self.circuit.append("R", self.layout.ancillas)
         self.circuit.append("TICK")
 
+    def _get_two_qubit_error(self) -> float:
+        if self.config.rydberg_model is not None:
+            return self.config.rydberg_model.two_qubit_error()
+
+        return self.config.error_2q
+
     def _build_syndrome_measurement_circuit(self, circuit: Circuit) -> None:
         """Construct the stabilizer measurement portion of the circuit."""
 
@@ -170,7 +176,13 @@ class AtomMemoryStimSimulator:
                 idle_qubits.difference_update(active_qubits)
 
                 circuit.append("CX", active_qubits)
-                circuit.append("DEPOLARIZE2", active_qubits, self.config.error_2q)
+                error_2q = self._get_two_qubit_error()
+
+                circuit.append(
+                    "DEPOLARIZE2",
+                    active_qubits,
+                    error_2q,
+                )
 
                 # Spectator Rydberg excitation errors
                 if idle_qubits:
@@ -387,6 +399,10 @@ class AtomMemoryStimSimulator:
                 actual_observables=actual_observables,
             )
 
+        detector_cost = syndrome_matrix.mean()
+
+        print("Global detector cost:", detector_cost)
+
         # print("Syndrome matrix shape:", syndrome_matrix.shape)
         # print("Syndrome matrix type:", syndrome_matrix.dtype)
         # print("First five shots:")
@@ -517,7 +533,8 @@ class AtomMemoryStimSimulator:
             if self.locs.light[t]:
                 # 2q gate
                 layer = self.schedule[t]
-                rough_fid *= (1 - self.config.error_2q) ** len(layer.gates)
+                error_2q = self._get_two_qubit_error()
+                rough_fid *= (1 - error_2q) ** len(layer.gates)
 
                 active_qubit = layer.qubits
                 rough_fid *= (1 - self.config.error_exec) ** (
