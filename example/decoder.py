@@ -60,8 +60,8 @@ if __name__ == "__main__":
 
     # Experiment parameters
     distance = 3
-    shots = 10000
-    num_runs = 5
+    shots = 5000
+    num_runs = 3
 
     config = AtomDecoderConfig(matching_decode=True)
 
