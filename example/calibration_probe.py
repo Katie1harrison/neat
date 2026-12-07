@@ -45,6 +45,8 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--distance", type=int, default=3)
     parser.add_argument("--background-batches", type=int, default=0)
+    parser.add_argument("--probe-shots", type=int, default=None)
+    parser.add_argument("--extra-background-shots", type=int, default=0)
 
     args = parser.parse_args()
 
@@ -65,12 +67,20 @@ if __name__ == "__main__":
     if args.rounds < 2:
         parser.error("At least two rounds are required")
 
+    if args.extra_background_shots < 0 or args.extra_background_shots == 1:
+        parser.error("Extra background shots must be zero or at least two")
+
     logger.remove()
 
     # Experiment parameters
     distance = args.distance
     shots = args.shots
     probe_strength = args.probe_strength
+
+    probe_shots = args.probe_shots if args.probe_shots is not None else shots
+
+    if probe_shots < 2:
+        parser.error("Probe shots must be at least 2")
 
     parameter_names = [
         "power_420",
@@ -132,12 +142,19 @@ if __name__ == "__main__":
     print("Optimal controls:", optimal_controls)
     print("Probe strength:", probe_strength)
 
-    def run_batch(controls, detector_output, amplification_depth=1):
+    def run_batch(
+        controls,
+        detector_output,
+        amplification_depth=1,
+        batch_shots=None,
+    ):
+        if batch_shots is None:
+            batch_shots = shots
 
         config.amplification_depth = amplification_depth
         batch_shot_time = float(memory_shot_time(locs, config))
         batch_start = clock.elapsed_time
-        batch_duration = shots * batch_shot_time
+        batch_duration = batch_shots * batch_shot_time
         batch_midpoint = batch_start + batch_duration / 2
 
         # Choose when to evaluate hardware drift
@@ -158,7 +175,7 @@ if __name__ == "__main__":
         )
 
         wer, ler, wer_std, ler_std = compiler.decoder(
-            shots=shots,
+            shots=batch_shots,
             detector_output=detector_output,
         )
 
@@ -167,13 +184,13 @@ if __name__ == "__main__":
 
         shot_costs = detectors.mean(axis=1)
 
-        clock.advance_batch(shots, batch_shot_time)
+        clock.advance_batch(batch_shots, batch_shot_time)
 
         return {
             "controls": controls.tolist(),
             "optimal_controls": current_optimal.tolist(),
             "cost": float(detectors.mean()),
-            "cost_std": float(shot_costs.std(ddof=1) / np.sqrt(shots)),
+            "cost_std": float(shot_costs.std(ddof=1) / np.sqrt(batch_shots)),
             "physical_error": physical_error,
             "ler": float(ler),
             "wer": float(wer),
@@ -184,6 +201,7 @@ if __name__ == "__main__":
             "amplification_depth": amplification_depth,
             "shot_time": batch_shot_time,
             "batch_duration": batch_duration,
+            "shots": batch_shots,
         }
 
     # Evaluate ordinary operation without probing
@@ -268,6 +286,15 @@ if __name__ == "__main__":
 
             continue
 
+        if args.extra_background_shots > 0:
+            batch = run_batch(
+                applied_controls,
+                run_dir / f"background_extra_{iteration}.npz",
+                batch_shots=args.extra_background_shots,
+            )
+
+            background_batches.append(batch)
+
         if args.no_calibration:
             # Run ordinary operations instead of calibration probes
             background_batches = []
@@ -319,6 +346,7 @@ if __name__ == "__main__":
                     probe_controls,
                     detector_output,
                     amplification_depth=depth,
+                    batch_shots=probe_shots,
                 )
 
             positive = probe_results["positive"]
@@ -396,7 +424,12 @@ if __name__ == "__main__":
     # Calculate experiment overhead
     calibration_shots = args.iterations * 2 * len(parameter_names) * shots
 
-    total_probe_shots = 0 if args.no_calibration else calibration_shots
+    total_probe_shots = sum(
+        probe[polarity]["shots"]
+        for entry in history
+        for probe in entry.get("probes", [])
+        for polarity in ["positive", "negative"]
+    )
 
     total_background_shots = sum(
         batch.get("shots", shots)
@@ -486,6 +519,9 @@ if __name__ == "__main__":
     print("Mean excess physical error (ppm):", mean_excess_physical_error * 1e6)
     print("Mean normal LER:", mean_normal_ler)
 
+    print("Shots per probe:", probe_shots)
+    print("Shots per normal batch:", shots)
+
     if args.save:
         with open(run_dir / "results.json", "w") as f:
             json.dump(
@@ -504,7 +540,8 @@ if __name__ == "__main__":
                     "epsilon": optimizer.epsilon,
                     "probe_strength": probe_strength,
                     "iterations": args.iterations,
-                    "shots_per_probe": shots,
+                    "shots_per_probe": probe_shots,
+                    "shots_per_normal_batch": shots,
                     "eval_runs": args.eval_runs,
                     "shot_time": shot_time,
                     "total_probe_shots": total_probe_shots,
