@@ -2,7 +2,7 @@ import argparse
 import json
 from pathlib import Path
 from datetime import datetime
-
+from dataclasses import asdict
 import numpy as np
 from loguru import logger
 from qldpc import codes
@@ -19,7 +19,11 @@ from neat.calibration.coupled_rydberg_error_model import (
 )
 
 from neat.calibration.adam_optimizer import AdamOptimizer
-from neat.calibration.execution_timing import memory_shot_time
+from neat.calibration.execution_timing import (
+    ExecutionClock,
+    CalibrationTiming,
+    memory_shot_time,
+)
 
 from tempfile import TemporaryDirectory
 
@@ -35,11 +39,16 @@ if __name__ == "__main__":
     parser.add_argument("--learning-rate", type=float, default=0.5)
     parser.add_argument("--eval-runs", type=int, default=3)
     parser.add_argument("--iterations", type=int, default=3)
+    parser.add_argument("--advance-time", action="store_true")
+    parser.add_argument("--no-calibration", action="store_true")
 
     args = parser.parse_args()
 
     if args.probe_strength <= 0 or args.shots < 2:
         parser.error("Invalid probe strength or shot count")
+
+    if args.eval_runs < 1 or args.iterations < 1:
+        parser.error("Evaluation runs and iterations must be positive")
 
     logger.remove()
 
@@ -63,7 +72,7 @@ if __name__ == "__main__":
         seed=42,
     )
 
-    # Keep optimal controls fixed during gradient acquisition
+    # Initial optimal controls (fixed only when --advance-time is disabled)
     optimal_controls = drift.global_drift(args.drift_time)
 
     # Current operating point
@@ -100,15 +109,29 @@ if __name__ == "__main__":
         run_dir = Path(temp_dir.name)
 
     shot_time = float(memory_shot_time(locs, config))
+    clock = ExecutionClock(elapsed_time=args.drift_time)
+    calibration_timing = CalibrationTiming()
 
     print("Applied controls:", applied_controls)
     print("Optimal controls:", optimal_controls)
     print("Probe strength:", probe_strength)
 
-    # Evaluate ordinary operation without probing
-    def evaluate_controls(controls, label):
+    def run_batch(controls, detector_output):
+
+        batch_start = clock.elapsed_time
+        batch_duration = shots * shot_time
+        batch_midpoint = batch_start + batch_duration / 2
+
+        # Choose when to evaluate hardware drift
+        drift_time = batch_midpoint if args.advance_time else args.drift_time
+
+        current_optimal = drift.global_drift(drift_time)
+
+        config.rydberg_optimal_controls = tuple(float(x) for x in current_optimal)
 
         model.applied_controls = RydbergControls.from_array(controls)
+
+        physical_error = float(model.two_qubit_errors(current_optimal))
 
         compiler.simulate(
             schedule,
@@ -116,186 +139,56 @@ if __name__ == "__main__":
             decoder_config=config,
         )
 
-        costs = []
-        lers = []
+        wer, ler, wer_std, ler_std = compiler.decoder(
+            shots=shots,
+            detector_output=detector_output,
+        )
+
+        with np.load(detector_output) as data:
+            detectors = data["detectors"]
+
+        shot_costs = detectors.mean(axis=1)
+
+        clock.advance_batch(shots, shot_time)
+
+        return {
+            "controls": controls.tolist(),
+            "optimal_controls": current_optimal.tolist(),
+            "cost": float(detectors.mean()),
+            "cost_std": float(shot_costs.std(ddof=1) / np.sqrt(shots)),
+            "physical_error": physical_error,
+            "ler": float(ler),
+            "wer": float(wer),
+            "batch_start": batch_start,
+            "batch_midpoint": batch_midpoint,
+            "batch_end": clock.elapsed_time,
+            "drift_evaluation_time": drift_time,
+        }
+
+    # Evaluate ordinary operation without probing
+    def evaluate_controls(controls, label):
+
+        batches = []
 
         for i in range(args.eval_runs):
             detector_output = run_dir / f"{label}_{i + 1}.npz"
 
-            wer, ler, wer_std, ler_std = compiler.decoder(
-                shots=shots,
-                detector_output=detector_output,
+            batch = run_batch(
+                controls,
+                detector_output,
             )
 
-            with np.load(detector_output) as data:
-                costs.append(float(data["detectors"].mean()))
-
-            lers.append(float(ler))
+            batches.append(batch)
 
         return {
             "controls": controls.tolist(),
-            "physical_error": float(model.two_qubit_errors(optimal_controls)),
-            "detector_cost": float(np.mean(costs)),
-            "ler": float(np.mean(lers)),
-            "individual_costs": costs,
-            "individual_lers": lers,
+            "physical_error": float(np.mean([b["physical_error"] for b in batches])),
+            "detector_cost": float(np.mean([b["cost"] for b in batches])),
+            "ler": float(np.mean([b["ler"] for b in batches])),
+            "start_time": batches[0]["batch_start"],
+            "end_time": batches[-1]["batch_end"],
+            "evaluation_batches": batches,
         }
-
-    # gradient = np.zeros(3)
-    # gradient_std = np.zeros(3)
-
-    # results = []
-
-    # # Probe each control parameter independently
-    # for i, parameter in enumerate(parameter_names):
-    #     probe_results = {}
-
-    #     for sign in [1, -1]:
-    #         # Perturb only the selected parameter
-    #         probe_controls = applied_controls.copy()
-    #         probe_controls[i] += sign * probe_strength
-
-    #         model.applied_controls = RydbergControls.from_array(probe_controls)
-
-    #         # Rebuild Stim circuit with perturbed controls
-    #         compiler.simulate(
-    #             schedule,
-    #             locs,
-    #             decoder_config=config,
-    #         )
-
-    #         polarity = "positive" if sign == 1 else "negative"
-
-    #         detector_output = run_dir / f"{parameter}_{polarity}.npz"
-
-    #         wer, ler, wer_std, ler_std = compiler.decoder(
-    #             shots=shots,
-    #             detector_output=detector_output,
-    #         )
-
-    #         # Calculate calibration cost from detector data
-    #         with np.load(detector_output) as data:
-    #             detectors = data["detectors"]
-
-    #         cost = float(detectors.mean())
-
-    #         # Estimate uncertainty using independent shots
-    #         shot_costs = detectors.mean(axis=1)
-
-    #         cost_std = float(shot_costs.std(ddof=1) / np.sqrt(shots))
-
-    #         physical_error = float(model.two_qubit_errors(optimal_controls))
-
-    #         probe_results[polarity] = {
-    #             "controls": probe_controls.tolist(),
-    #             "cost": cost,
-    #             "cost_std": cost_std,
-    #             "ler": float(ler),
-    #             "physical_error": physical_error,
-    #         }
-
-    #     # Central finite-difference gradient
-    #     positive = probe_results["positive"]
-    #     negative = probe_results["negative"]
-
-    #     gradient[i] = (positive["cost"] - negative["cost"]) / (2 * probe_strength)
-
-    #     gradient_std[i] = np.sqrt(
-    #         positive["cost_std"] ** 2 + negative["cost_std"] ** 2
-    #     ) / (2 * probe_strength)
-
-    #     results.append(
-    #         {
-    #             "parameter": parameter,
-    #             "positive": positive,
-    #             "negative": negative,
-    #             "gradient": float(gradient[i]),
-    #             "gradient_std": float(gradient_std[i]),
-    #         }
-    #     )
-
-    #     print(f"\nParameter: {parameter}")
-    #     print("Positive cost:", positive["cost"])
-    #     print("Negative cost:", negative["cost"])
-    #     print("Gradient:", gradient[i])
-    #     print("Gradient uncertainty:", gradient_std[i])
-
-    # # Measure performance before calibration
-    # before = evaluate_controls(applied_controls, "before")
-
-    # # Initialize optimizer
-    # optimizer = AdamOptimizer(
-    #     num_parameters=3,
-    #     learning_rate=args.learning_rate,
-    # )
-
-    # # Calculate correction using measured gradients only
-    # updated_controls = optimizer.step(
-    #     applied_controls,
-    #     gradient,
-    # )
-
-    # # Measure performance after calibration
-    # after = evaluate_controls(updated_controls, "after")
-
-    # print("\n========== CALIBRATION RESULTS ==========")
-
-    # print("Original controls:", applied_controls)
-    # print("Updated controls:", updated_controls)
-    # print("Optimal controls:", optimal_controls)
-
-    # print("\nPhysical error before:", before["physical_error"])
-    # print("Physical error after:", after["physical_error"])
-
-    # print("\nDetector cost before:", before["detector_cost"])
-    # print("Detector cost after:", after["detector_cost"])
-
-    # print("\nLER before:", before["ler"])
-    # print("LER after:", after["ler"])
-
-    # total_shots = 2 * len(parameter_names) * shots
-    # acquisition_time = total_shots * shot_time
-
-    # print("\nEstimated gradient:", gradient)
-    # print("Gradient uncertainty:", gradient_std)
-    # print("Total shots:", total_shots)
-    # print("Modeled acquisition time:", acquisition_time)
-
-    # with open(run_dir / "results.json", "w") as f:
-    #     json.dump(
-    #         {
-    #             "source_run": str(args.load_run.resolve()),
-    #             "distance": distance,
-    #             "drift_time": args.drift_time,
-    #             "drift_amplitude": args.drift_amplitude,
-    #             "drift_frequency": 0.001,
-    #             "drift_seed": 42,
-    #             "probe_strength": probe_strength,
-    #             "applied_controls": applied_controls.tolist(),
-    #             "optimal_controls": optimal_controls.tolist(),
-    #             "shots_per_probe": shots,
-    #             "total_shots": total_shots,
-    #             "shot_time": shot_time,
-    #             "acquisition_time": acquisition_time,
-    #             "gradient": gradient.tolist(),
-    #             "gradient_std": gradient_std.tolist(),
-    #             "individual_probes": results,
-    #             "learning_rate": args.learning_rate,
-    #             "eval_runs": args.eval_runs,
-    #             "updated_controls": updated_controls.tolist(),
-    #             "before_calibration": before,
-    #             "after_calibration": after,
-    #             "evaluation_shots": 2 * args.eval_runs * shots,
-    #             "evaluation_time": 2 * args.eval_runs * shots * shot_time,
-    #         },
-    #         f,
-    #         indent=4,
-    #     )
-
-    # if args.save:
-    #     print("Results saved to:", run_dir)
-    # else:
-    #     temp_dir.cleanup()
 
     # Initialize Adam once and preserve its state
     optimizer = AdamOptimizer(
@@ -318,6 +211,33 @@ if __name__ == "__main__":
     for iteration in range(1, args.iterations + 1):
         print(f"\n===== ITERATION {iteration} =====")
 
+        if args.no_calibration:
+            # Run ordinary operations instead of calibration probes
+            background_batches = []
+
+            for i in range(2 * len(parameter_names)):
+                batch = run_batch(
+                    applied_controls,
+                    run_dir / f"background_{iteration}_{i}.npz",
+                )
+
+                background_batches.append(batch)
+
+            evaluation = evaluate_controls(
+                applied_controls,
+                f"iteration_{iteration}",
+            )
+
+            history.append(
+                {
+                    "iteration": iteration,
+                    "background_batches": background_batches,
+                    **evaluation,
+                }
+            )
+
+            continue
+
         gradient = np.zeros(3)
         gradient_std = np.zeros(3)
 
@@ -332,41 +252,16 @@ if __name__ == "__main__":
                 probe_controls = applied_controls.copy()
                 probe_controls[i] += sign * probe_strength
 
-                model.applied_controls = RydbergControls.from_array(probe_controls)
-
-                compiler.simulate(
-                    schedule,
-                    locs,
-                    decoder_config=config,
-                )
-
                 polarity = "positive" if sign == 1 else "negative"
 
                 detector_output = (
                     run_dir / f"iter_{iteration}_{parameter}_{polarity}.npz"
                 )
 
-                wer, ler, wer_std, ler_std = compiler.decoder(
-                    shots=shots,
-                    detector_output=detector_output,
+                probe_results[polarity] = run_batch(
+                    probe_controls,
+                    detector_output,
                 )
-
-                with np.load(detector_output) as data:
-                    detectors = data["detectors"]
-
-                cost = float(detectors.mean())
-
-                shot_costs = detectors.mean(axis=1)
-
-                cost_std = float(shot_costs.std(ddof=1) / np.sqrt(shots))
-
-                probe_results[polarity] = {
-                    "controls": probe_controls.tolist(),
-                    "cost": cost,
-                    "cost_std": cost_std,
-                    "physical_error": float(model.two_qubit_errors(optimal_controls)),
-                    "ler": float(ler),
-                }
 
             positive = probe_results["positive"]
             negative = probe_results["negative"]
@@ -387,11 +282,28 @@ if __name__ == "__main__":
                 }
             )
 
+        update_time = clock.elapsed_time
+
+        current_optimal = drift.global_drift(
+            update_time if args.advance_time else args.drift_time
+        )
+
+        model.applied_controls = RydbergControls.from_array(applied_controls)
+
+        error_before_update = float(model.two_qubit_errors(current_optimal))
+
         # Update the current controls using Adam
         applied_controls = optimizer.step(
             applied_controls,
             gradient,
         )
+
+        model.applied_controls = RydbergControls.from_array(applied_controls)
+        error_after_update = float(model.two_qubit_errors(current_optimal))
+
+        print("Control update time:", update_time)
+        print("Physical error before update:", error_before_update)
+        print("Physical error after update:", error_after_update)
 
         # Evaluate the corrected controls
         evaluation = evaluate_controls(
@@ -406,6 +318,9 @@ if __name__ == "__main__":
                 "gradient": gradient.tolist(),
                 "gradient_std": gradient_std.tolist(),
                 "probes": results,
+                "update_time": update_time,
+                "error_before_update": error_before_update,
+                "error_after_update": error_after_update,
                 **evaluation,
             }
         )
@@ -418,28 +333,37 @@ if __name__ == "__main__":
         print("LER:", evaluation["ler"])
 
     # Calculate experiment overhead
-    total_probe_shots = args.iterations * 2 * len(parameter_names) * shots
+    calibration_shots = args.iterations * 2 * len(parameter_names) * shots
+
+    total_probe_shots = 0 if args.no_calibration else calibration_shots
+
+    total_background_shots = calibration_shots if args.no_calibration else 0
 
     total_eval_shots = (args.iterations + 1) * args.eval_runs * shots
 
-    total_shots = total_probe_shots + total_eval_shots
+    total_shots = total_probe_shots + total_background_shots + total_eval_shots
 
     print("\n===== CALIBRATION SUMMARY =====")
 
     for entry in history:
         print(
             f"Iteration {entry['iteration']}: "
+            f"t={entry['end_time']:.2f}s, "
             f"p2q={entry['physical_error']:.8f}, "
             f"cost={entry['detector_cost']:.6f}, "
             f"LER={entry['ler']:.6f}"
         )
 
     print("\nFinal applied controls:", applied_controls)
-    print("Optimal controls:", optimal_controls)
+    final_optimal_controls = drift.global_drift(
+        clock.elapsed_time if args.advance_time else args.drift_time
+    )
+    print("Final optimal controls:", final_optimal_controls)
 
     print("Total probe shots:", total_probe_shots)
     print("Total evaluation shots:", total_eval_shots)
     print("Total shots:", total_shots)
+    print("Total background shots:", total_background_shots)
 
     print("Probe acquisition time:", total_probe_shots * shot_time)
     print("Total modeled duration:", total_shots * shot_time)
@@ -455,6 +379,7 @@ if __name__ == "__main__":
                     "drift_frequency": 0.001,
                     "drift_seed": 42,
                     "optimal_controls": optimal_controls.tolist(),
+                    "final_optimal_controls": final_optimal_controls.tolist(),
                     "learning_rate": args.learning_rate,
                     "beta1": optimizer.beta1,
                     "beta2": optimizer.beta2,
@@ -465,10 +390,15 @@ if __name__ == "__main__":
                     "eval_runs": args.eval_runs,
                     "shot_time": shot_time,
                     "total_probe_shots": total_probe_shots,
+                    "total_background_shots": total_background_shots,
                     "total_eval_shots": total_eval_shots,
                     "total_shots": total_shots,
                     "total_modeled_duration": total_shots * shot_time,
                     "history": history,
+                    "advance_time": args.advance_time,
+                    "initial_time": args.drift_time,
+                    "final_time": clock.elapsed_time,
+                    "calibration_timing": asdict(calibration_timing),
                 },
                 f,
                 indent=4,
