@@ -47,6 +47,12 @@ if __name__ == "__main__":
     parser.add_argument("--background-batches", type=int, default=0)
     parser.add_argument("--probe-shots", type=int, default=None)
     parser.add_argument("--extra-background-shots", type=int, default=0)
+    parser.add_argument(
+        "--amplification-stages",
+        type=int,
+        nargs="*",
+        default=None,
+    )
 
     args = parser.parse_args()
 
@@ -121,6 +127,30 @@ if __name__ == "__main__":
     schedule = ScheduleInfo.from_json_file(args.load_run / "schedule.json")
 
     locs = AtomLocations.from_json_file(args.load_run / "locations.json")
+
+    if args.amplification_stages is not None:
+        valid_stages = {t for t in range(locs.stage_num) if locs.light[t]}
+
+        if not set(args.amplification_stages).issubset(valid_stages):
+            parser.error("Invalid amplification stage")
+
+        config.amplification_stages = tuple(args.amplification_stages)
+
+    else:
+        config.amplification_stages = None
+
+    print("Selected amplification stages:", config.amplification_stages)
+
+    print(
+        "Requested probe layer depths:",
+        [
+            args.amplification_depth
+            if config.amplification_stages is None or t in config.amplification_stages
+            else 1
+            for t in range(locs.stage_num)
+            if locs.light[t]
+        ],
+    )
 
     # Create experiment directory
     if args.save:
@@ -202,6 +232,7 @@ if __name__ == "__main__":
             "shot_time": batch_shot_time,
             "batch_duration": batch_duration,
             "shots": batch_shots,
+            "amplification_stages": args.amplification_stages,
         }
 
     # Evaluate ordinary operation without probing

@@ -45,7 +45,7 @@ def syndrome_round_time(locs, config):
     for t in range(locs.stage_num):
         # Time spent performing parallel two-qubit gates
         if locs.light[t]:
-            total_time += config.gate_block_time()
+            total_time += config.gate_block_time(t)
 
         # Identify atoms that move during this stage
         moved_data, moved_x, moved_z = locs.moved_atoms(t)

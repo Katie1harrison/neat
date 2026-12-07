@@ -147,11 +147,11 @@ class AtomMemoryStimSimulator:
 
         return self.config.error_2q
 
-    def _get_two_qubit_error(self):
+    def _get_two_qubit_error(self, stage):
 
         single_error = self._get_single_two_qubit_error()
 
-        depth = self.config.amplification_depth
+        depth = self.config.depth_for_stage(stage)
 
         if depth == 1:
             return single_error
@@ -208,7 +208,7 @@ class AtomMemoryStimSimulator:
                 idle_qubits.difference_update(active_qubits)
 
                 circuit.append("CX", active_qubits)
-                error_2q = self._get_two_qubit_error()
+                error_2q = self._get_two_qubit_error(t)
 
                 circuit.append(
                     "DEPOLARIZE2",
@@ -221,12 +221,12 @@ class AtomMemoryStimSimulator:
                     circuit.append(
                         "DEPOLARIZE1",
                         sorted(idle_qubits),
-                        self.config.spectator_block_error(),
+                        self.config.spectator_block_error(t),
                     )
                 ######
 
                 apply_idle(
-                    self.config.gate_block_time(),
+                    self.config.gate_block_time(t),
                     self.layout.all_qubits,
                 )
                 circuit.append("TICK")
@@ -568,19 +568,19 @@ class AtomMemoryStimSimulator:
             if self.locs.light[t]:
                 # 2q gate
                 layer = self.schedule[t]
-                error_2q = self._get_two_qubit_error()
+                error_2q = self._get_two_qubit_error(t)
                 rough_fid *= (1 - error_2q) ** len(layer.gates)
 
                 active_qubit = layer.qubits
-                rough_fid *= (1 - self.config.spectator_block_error()) ** (
+                rough_fid *= (1 - self.config.spectator_block_error(t)) ** (
                     qubit_num - len(active_qubit)
                 )
 
                 # update busy time about gate
                 for q in active_qubit:
-                    busy_time[q] += self.config.gate_block_time()
+                    busy_time[q] += self.config.gate_block_time(t)
 
-                whole_time += self.config.gate_block_time()
+                whole_time += self.config.gate_block_time(t)
 
             moved_data, moved_x, moved_z = self.locs.moved_atoms(t)
             moved_qubits = (

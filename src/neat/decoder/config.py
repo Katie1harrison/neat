@@ -28,6 +28,7 @@ class AtomDecoderConfig:
     t2 = 1.5  # s, Rydberg state relaxation time
     matching_decode: bool = False  # use matching decoder if the code is surface code
     amplification_depth: int = 1
+    amplification_stages: tuple[int, ...] | None = None
 
     coupled_rydberg_model: CoupledRydbergErrorModel | None = None
 
@@ -52,14 +53,17 @@ class AtomDecoderConfig:
             num = getattr(self, prob)
             assert 0 <= num <= 1
 
-    def gate_block_time(self):
-        return self.amplification_depth * self.time_2q
+    def gate_block_time(self, stage: int):
+        depth = self.depth_for_stage(stage)
+        return depth * self.time_2q
 
-    def spectator_block_error(self):
-        if self.amplification_depth == 1:
+    def spectator_block_error(self, stage: int):
+        depth = self.depth_for_stage(stage)
+
+        if depth == 1:
             return self.error_exec
 
-        return 0.75 * (1 - (1 - 4 * self.error_exec / 3) ** self.amplification_depth)
+        return 0.75 * (1 - (1 - 4 * self.error_exec / 3) ** depth)
 
     def move_time(self, grid_units_dis: int) -> float:
         distance = grid_units_dis * self.grid_distance
@@ -74,3 +78,13 @@ class AtomDecoderConfig:
             setattr(self, key, value)
         # re-run post-init checks if needed
         self._check_prob()
+
+    def depth_for_stage(self, stage: int) -> int:
+
+        if self.amplification_stages is None:
+            return self.amplification_depth
+
+        if stage in self.amplification_stages:
+            return self.amplification_depth
+
+        return 1
