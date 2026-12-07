@@ -4,6 +4,7 @@ the class of 'StimNoiseSimulator' to build noise stim circuit and decoder it
 
 from concurrent.futures import ProcessPoolExecutor
 from math import exp
+from time import perf_counter
 from typing import List, Optional, Tuple
 
 from neat.calibration.gate_error_amplification import (
@@ -101,6 +102,7 @@ class AtomMemoryStimSimulator:
         self.locs: Optional[AtomLocations] = None
 
         self.circuit: Optional[Circuit] = None
+        self.matching_decoder_build_wall_time = 0.0
 
         logger.debug(
             "Initialized StimNoiseSimulator with {} qubits",
@@ -376,7 +378,11 @@ class AtomMemoryStimSimulator:
                         f"wrong schedule, a gate {gate} not is x or z correct"
                     )
 
-    def _build_circuit(self) -> None:
+    def rebuild_circuit(self) -> None:
+        """Regenerate the Stim circuit for the bound schedule and current noise."""
+        if self.schedule is None or self.locs is None:
+            raise ValueError("Load a schedule before building the circuit")
+
         logger.debug(
             f"Building circuit with {len(self.schedule)}"
             f"layers with {self.config.repeat_time}"
@@ -451,7 +457,10 @@ class AtomMemoryStimSimulator:
         print("Shots containing detector events:")
         print(syndrome_matrix.any(axis=1).sum())
 
+        self.matching_decoder_build_wall_time = 0.0
+        build_start = perf_counter()
         model = self.circuit.detector_error_model()
+        model_build_time = perf_counter() - build_start
 
         print("Detector coordinates:")
 
@@ -462,8 +471,12 @@ class AtomMemoryStimSimulator:
         # Matching decoder fast path
         # -----------------------------------------------------------------------
         if self.config.matching_decode:
+            build_start = perf_counter()
             dem = self.circuit.detector_error_model(decompose_errors=True)
             MWPM = pymatching.Matching.from_detector_error_model(dem)
+            self.matching_decoder_build_wall_time = model_build_time + (
+                perf_counter() - build_start
+            )
             pred = MWPM.decode_batch(syndrome_matrix)
 
             K = model.num_observables
@@ -609,14 +622,19 @@ class AtomMemoryStimSimulator:
 
         return rough_fid
 
-    def update_simulator(self, schedule: Schedule, locs: AtomLocations) -> float:
-        """simulate the noise stim circuit, and return decoder result"""
+    def load_schedule(self, schedule: Schedule, locs: AtomLocations) -> None:
+        """Bind and validate the compiled gates and atom trajectories."""
         logger.debug("update simulator with {} layers", len(schedule))
         logger.info(f"atom simulate config: {self.config}")
         self.schedule = schedule
         self.locs = locs
+        self.circuit = None
 
         self._validate_schedule()
-        self._build_circuit()
+
+    def update_simulator(self, schedule: Schedule, locs: AtomLocations) -> float:
+        """Simulate a compiled schedule and return its rough fidelity."""
+        self.load_schedule(schedule, locs)
+        self.rebuild_circuit()
 
         return self.cal_rough_fid()

@@ -251,16 +251,13 @@ class AutoAtomCompiler:
         else:
             return None
 
-    def simulate(
+    def prepare_simulator(
         self,
         schedule_info: ScheduleInfo,
         atom_visit_locations: AtomLocations,
         decoder_config: AtomDecoderConfig | None = None,
-    ) -> float:
-        """
-        simulate the schedule with noise using stim,
-        then decoder to compiler error rate
-        """
+    ) -> AtomMemoryStimSimulator:
+        """Verify and bind a compiled schedule for reuse across runtime batches."""
         self.verify_compile(
             schedule_info=schedule_info,
             visit_locations=atom_visit_locations,
@@ -268,11 +265,24 @@ class AutoAtomCompiler:
         if decoder_config:
             self._simulator.config = decoder_config
 
-        rough_fid = self._simulator.update_simulator(
+        self._simulator.load_schedule(
             schedule=schedule_info.full_schedule,
             locs=atom_visit_locations,
         )
-        return rough_fid
+        return self._simulator
+
+    def simulate(
+        self,
+        schedule_info: ScheduleInfo,
+        atom_visit_locations: AtomLocations,
+        decoder_config: AtomDecoderConfig | None = None,
+    ) -> float:
+        """Build the noisy Stim circuit and return its rough fidelity."""
+        simulator = self.prepare_simulator(
+            schedule_info, atom_visit_locations, decoder_config
+        )
+        simulator.rebuild_circuit()
+        return simulator.cal_rough_fid()
 
     def update_simulate_config(self, **kwargs):
         self._simulator.config.update(**kwargs)

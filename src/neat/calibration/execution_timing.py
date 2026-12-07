@@ -23,7 +23,7 @@ class ExecutionClock:
 
 @dataclass
 class CalibrationTiming:
-    # Classical processing latency (seconds)
+    # Measured calibration computation (seconds)
     time_detector_processing: float = 0.0
     time_gradient: float = 0.0
     time_adam: float = 0.0
@@ -33,9 +33,19 @@ class CalibrationTiming:
     time_power_1015_update: float = 0.0
     time_detuning_update: float = 0.0
 
-    def processing_time(self):
+    time_gradient_uncertainty: float = 0.0
+    time_software_control_application: float = 0.0
+    time_stim_circuit_rebuild: float = 0.0
+    time_matching_decoder_build: float = 0.0
 
-        return self.time_detector_processing + self.time_gradient + self.time_adam
+    def processing_time(self):
+        """Measured computation eligible for inclusion in the modeled clock."""
+        return (
+            self.time_detector_processing
+            + self.time_gradient
+            + self.time_gradient_uncertainty
+            + self.time_adam
+        )
 
 
 def syndrome_round_time(locs, config):
@@ -63,11 +73,12 @@ def syndrome_round_time(locs, config):
     return total_time
 
 
-def memory_shot_time(locs, config):
+def memory_shot_time(locs, config, *, shot_overhead=0.0):
 
     round_time = syndrome_round_time(locs, config)
 
     # Initial syndrome round plus additional repeated rounds
     num_rounds = 1 + config.repeat_time
 
-    return num_rounds * round_time
+    # Additional preparation, reset, and readout time applies once per shot.
+    return num_rounds * round_time + shot_overhead
