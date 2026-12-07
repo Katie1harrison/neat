@@ -130,6 +130,15 @@ class AtomMemoryStimSimulator:
         self.circuit.append("TICK")
 
     def _get_two_qubit_error(self) -> float:
+
+        # Three-parameter coupled Rydberg noise model
+        if self.config.coupled_rydberg_model is not None:
+            return float(
+                self.config.coupled_rydberg_model.two_qubit_errors(
+                    np.asarray(self.config.rydberg_optimal_controls)
+                )
+            )
+
         if self.config.rydberg_model is not None:
             return self.config.rydberg_model.two_qubit_error()
 

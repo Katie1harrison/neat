@@ -4,6 +4,10 @@ from dataclasses import dataclass, fields
 from neat.calibration.rydberg_error_model import RydbergErrorModel
 from numpy import sqrt
 
+from neat.calibration.coupled_rydberg_error_model import (
+    CoupledRydbergErrorModel,
+)
+
 
 @dataclass()
 class AtomDecoderConfig:
@@ -23,6 +27,10 @@ class AtomDecoderConfig:
     move_acceleration: float = 2750  # m/s^2
     t2 = 1.5  # s, Rydberg state relaxation time
     matching_decode: bool = False  # use matching decoder if the code is surface code
+
+    coupled_rydberg_model: CoupledRydbergErrorModel | None = None
+
+    rydberg_optimal_controls: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
     def __post_init__(self) -> None:
         if self.error_reset is None:

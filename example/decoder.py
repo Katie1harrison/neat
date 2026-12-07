@@ -4,6 +4,7 @@ from neat.scheduler import ScheduleInfo
 import argparse
 import json
 from datetime import datetime
+import numpy as np
 from pathlib import Path
 from dataclasses import asdict
 
@@ -14,6 +15,14 @@ from neat.auto_atom_compiler import AutoAtomCompiler
 from neat.decoder import AtomDecoderConfig
 
 from neat.calibration.rydberg_error_model import RydbergErrorModel
+
+from neat.calibration.vector_drift_model import VectorDriftModel
+
+from neat.calibration.coupled_rydberg_error_model import (
+    CoupledRydbergErrorModel,
+)
+
+from neat.calibration.rydberg_controls import RydbergControls
 
 if __name__ == "__main__":
     # Command-line arguments
@@ -27,6 +36,11 @@ if __name__ == "__main__":
     )
     parser.add_argument("--applied-control", type=float, default=0.0)
     parser.add_argument("--optimal-control", type=float, default=0.0)
+
+    parser.add_argument("--drift-time", type=float, default=None)
+    parser.add_argument("--drift-amplitude", type=float, default=1.0)
+    parser.add_argument("--drift-frequency", type=float, default=0.001)
+    parser.add_argument("--drift-seed", type=int, default=42)
 
     args = parser.parse_args()
 
@@ -42,6 +56,42 @@ if __name__ == "__main__":
         applied_control=args.applied_control,
         optimal_control=args.optimal_control,
     )
+
+    if args.drift_time is not None:
+        drift = VectorDriftModel(
+            num_sites=1,
+            global_amplitude=args.drift_amplitude,
+            local_amplitude=0.0,
+            drift_frequency=args.drift_frequency,
+            seed=args.drift_seed,
+        )
+
+        # Disable the scalar model
+        config.rydberg_model = None
+
+        # Applied controls remain fixed at zero
+        config.coupled_rydberg_model = CoupledRydbergErrorModel(
+            baseline_error=config.error_2q,
+            applied_controls=RydbergControls(),
+        )
+
+        # Calculate the optimal controls at the current time
+        config.rydberg_optimal_controls = tuple(
+            float(x) for x in drift.global_drift(args.drift_time)
+        )
+
+        print("Simulated time:", args.drift_time)
+        print(
+            "Applied controls:",
+            config.coupled_rydberg_model.applied_controls.to_array(),
+        )
+        print("Optimal controls:", config.rydberg_optimal_controls)
+        print(
+            "Effective 2q error:",
+            config.coupled_rydberg_model.two_qubit_errors(
+                np.asarray(config.rydberg_optimal_controls)
+            ),
+        )
 
     # Set up logging and experiment directory
     logger.remove()
@@ -92,10 +142,10 @@ if __name__ == "__main__":
                 f,
                 indent=4,
             )
-
-    print("Applied control:", config.rydberg_model.applied_control)
-    print("Optimal control:", config.rydberg_model.optimal_control)
-    print("Effective 2q error:", config.rydberg_model.two_qubit_error())
+    if config.rydberg_model is not None:
+        print("Applied control:", config.rydberg_model.applied_control)
+        print("Optimal control:", config.rydberg_model.optimal_control)
+        print("Effective 2q error:", config.rydberg_model.two_qubit_error())
     # Build simulation circuit
     compiler.simulate(schedule, locs, decoder_config=config)
 
