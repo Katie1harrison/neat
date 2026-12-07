@@ -42,7 +42,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--applied-control", type=float, default=0.0)
     parser.add_argument("--optimal-control", type=float, default=0.0)
-
+    parser.add_argument("--distance", type=int, default=3)
     parser.add_argument("--drift-time", type=float, default=None)
     parser.add_argument("--drift-amplitude", type=float, default=1.0)
     parser.add_argument("--drift-frequency", type=float, default=0.001)
@@ -59,7 +59,7 @@ if __name__ == "__main__":
         parser.error("--advance-time requires --drift-time")
 
     # Experiment parameters
-    distance = 3
+    distance = args.distance
     shots = 5000
     num_runs = 3
 

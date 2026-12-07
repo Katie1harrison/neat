@@ -41,8 +41,16 @@ if __name__ == "__main__":
     parser.add_argument("--iterations", type=int, default=3)
     parser.add_argument("--advance-time", action="store_true")
     parser.add_argument("--no-calibration", action="store_true")
+    parser.add_argument("--amplification-depth", type=int, default=1)
+    parser.add_argument("--rounds", type=int, default=2)
+    parser.add_argument("--distance", type=int, default=3)
 
     args = parser.parse_args()
+
+    depth = args.amplification_depth
+
+    if depth < 1 or depth % 2 == 0:
+        parser.error("Amplification depth must be positive and odd")
 
     if args.probe_strength <= 0 or args.shots < 2:
         parser.error("Invalid probe strength or shot count")
@@ -50,10 +58,13 @@ if __name__ == "__main__":
     if args.eval_runs < 1 or args.iterations < 1:
         parser.error("Evaluation runs and iterations must be positive")
 
+    if args.rounds < 2:
+        parser.error("At least two rounds are required")
+
     logger.remove()
 
     # Experiment parameters
-    distance = 3
+    distance = args.distance
     shots = args.shots
     probe_strength = args.probe_strength
 
@@ -83,6 +94,7 @@ if __name__ == "__main__":
     )
 
     config = AtomDecoderConfig(
+        repeat_time=args.rounds - 1,
         matching_decode=True,
         coupled_rydberg_model=model,
         rydberg_optimal_controls=tuple(float(x) for x in optimal_controls),
@@ -101,7 +113,7 @@ if __name__ == "__main__":
         timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
 
         repo_root = Path(__file__).resolve().parent.parent
-        run_dir = repo_root / "runs" / f"{timestamp}_probe_d3"
+        run_dir = repo_root / "runs" / f"{timestamp}_probe_d{distance}"
         run_dir.mkdir(parents=True)
 
     else:
@@ -116,10 +128,12 @@ if __name__ == "__main__":
     print("Optimal controls:", optimal_controls)
     print("Probe strength:", probe_strength)
 
-    def run_batch(controls, detector_output):
+    def run_batch(controls, detector_output, amplification_depth=1):
 
+        config.amplification_depth = amplification_depth
+        batch_shot_time = float(memory_shot_time(locs, config))
         batch_start = clock.elapsed_time
-        batch_duration = shots * shot_time
+        batch_duration = shots * batch_shot_time
         batch_midpoint = batch_start + batch_duration / 2
 
         # Choose when to evaluate hardware drift
@@ -149,7 +163,7 @@ if __name__ == "__main__":
 
         shot_costs = detectors.mean(axis=1)
 
-        clock.advance_batch(shots, shot_time)
+        clock.advance_batch(shots, batch_shot_time)
 
         return {
             "controls": controls.tolist(),
@@ -163,6 +177,9 @@ if __name__ == "__main__":
             "batch_midpoint": batch_midpoint,
             "batch_end": clock.elapsed_time,
             "drift_evaluation_time": drift_time,
+            "amplification_depth": amplification_depth,
+            "shot_time": batch_shot_time,
+            "batch_duration": batch_duration,
         }
 
     # Evaluate ordinary operation without probing
@@ -250,7 +267,7 @@ if __name__ == "__main__":
 
             for sign in [1, -1]:
                 probe_controls = applied_controls.copy()
-                probe_controls[i] += sign * probe_strength
+                probe_controls[i] += sign * probe_strength / depth
 
                 polarity = "positive" if sign == 1 else "negative"
 
@@ -261,16 +278,19 @@ if __name__ == "__main__":
                 probe_results[polarity] = run_batch(
                     probe_controls,
                     detector_output,
+                    amplification_depth=depth,
                 )
 
             positive = probe_results["positive"]
             negative = probe_results["negative"]
 
-            gradient[i] = (positive["cost"] - negative["cost"]) / (2 * probe_strength)
+            gradient[i] = (positive["cost"] - negative["cost"]) / (
+                2 * probe_strength * depth
+            )
 
             gradient_std[i] = np.sqrt(
                 positive["cost_std"] ** 2 + negative["cost_std"] ** 2
-            ) / (2 * probe_strength)
+            ) / (2 * probe_strength * depth)
 
             results.append(
                 {
@@ -343,6 +363,15 @@ if __name__ == "__main__":
 
     total_shots = total_probe_shots + total_background_shots + total_eval_shots
 
+    probe_acquisition_time = sum(
+        probe[polarity]["batch_duration"]
+        for entry in history
+        for probe in entry.get("probes", [])
+        for polarity in ["positive", "negative"]
+    )
+
+    total_duration = clock.elapsed_time - args.drift_time
+
     print("\n===== CALIBRATION SUMMARY =====")
 
     for entry in history:
@@ -365,8 +394,9 @@ if __name__ == "__main__":
     print("Total shots:", total_shots)
     print("Total background shots:", total_background_shots)
 
-    print("Probe acquisition time:", total_probe_shots * shot_time)
-    print("Total modeled duration:", total_shots * shot_time)
+    print("Amplification depth:", depth)
+    print("Probe acquisition time:", probe_acquisition_time)
+    print("Total modeled duration:", total_duration)
 
     if args.save:
         with open(run_dir / "results.json", "w") as f:
@@ -399,6 +429,9 @@ if __name__ == "__main__":
                     "initial_time": args.drift_time,
                     "final_time": clock.elapsed_time,
                     "calibration_timing": asdict(calibration_timing),
+                    "amplification_depth": depth,
+                    "probe_acquisition_time": probe_acquisition_time,
+                    "total_modeled_duration": total_duration,
                 },
                 f,
                 indent=4,

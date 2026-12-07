@@ -6,6 +6,9 @@ from concurrent.futures import ProcessPoolExecutor
 from math import exp
 from typing import List, Optional, Tuple
 
+from neat.calibration.gate_error_amplification import (
+    amplified_gate_error,
+)
 import numpy as np
 from beliefmatching import detector_error_model_to_check_matrices
 import pymatching
@@ -129,7 +132,7 @@ class AtomMemoryStimSimulator:
         self.circuit.append("R", self.layout.ancillas)
         self.circuit.append("TICK")
 
-    def _get_two_qubit_error(self) -> float:
+    def _get_single_two_qubit_error(self):
 
         # Three-parameter coupled Rydberg noise model
         if self.config.coupled_rydberg_model is not None:
@@ -143,6 +146,26 @@ class AtomMemoryStimSimulator:
             return self.config.rydberg_model.two_qubit_error()
 
         return self.config.error_2q
+
+    def _get_two_qubit_error(self):
+
+        single_error = self._get_single_two_qubit_error()
+
+        depth = self.config.amplification_depth
+
+        if depth == 1:
+            return single_error
+
+        model = self.config.coupled_rydberg_model
+
+        if model is None:
+            raise ValueError("Amplification requires the coupled Rydberg model")
+
+        return amplified_gate_error(
+            single_gate_error=single_error,
+            baseline_error=model.baseline_error,
+            depth=depth,
+        )
 
     def _build_syndrome_measurement_circuit(self, circuit: Circuit) -> None:
         """Construct the stabilizer measurement portion of the circuit."""
@@ -198,11 +221,14 @@ class AtomMemoryStimSimulator:
                     circuit.append(
                         "DEPOLARIZE1",
                         sorted(idle_qubits),
-                        self.config.error_exec,
+                        self.config.spectator_block_error(),
                     )
                 ######
 
-                apply_idle(self.config.time_2q, self.layout.all_qubits)
+                apply_idle(
+                    self.config.gate_block_time(),
+                    self.layout.all_qubits,
+                )
                 circuit.append("TICK")
 
             # moved qubit
@@ -546,15 +572,15 @@ class AtomMemoryStimSimulator:
                 rough_fid *= (1 - error_2q) ** len(layer.gates)
 
                 active_qubit = layer.qubits
-                rough_fid *= (1 - self.config.error_exec) ** (
+                rough_fid *= (1 - self.config.spectator_block_error()) ** (
                     qubit_num - len(active_qubit)
                 )
 
                 # update busy time about gate
                 for q in active_qubit:
-                    busy_time[q] += self.config.time_2q
+                    busy_time[q] += self.config.gate_block_time()
 
-                whole_time += self.config.time_2q
+                whole_time += self.config.gate_block_time()
 
             moved_data, moved_x, moved_z = self.locs.moved_atoms(t)
             moved_qubits = (
